@@ -116,6 +116,20 @@ Deploys and this page. One email per episode, keyed by the episode's first failu
 kind); `dora_alarms` records it so it never repeats. The Deploys tab shows the same as a banner
 until a later check finds the app green.
 
+**Failures open before the alarm started are never emailed** (BAM's decision, task 159,
+2026-12-01). The alarm started at **2026-11-11 22:42:58 UTC**: the creation time of the first
+successful run of `dora-alarm.yml` (run 43114062338, scheduled, which answered `HTTP 200: 1 alarms,
+1 emailed now`), read from `gh run list --repo dapperAuteur/witus-online --workflow dora-alarm.yml`
+on 2026-12-01. It is the constant `ALARM_STARTED_AT` in `lib/ops/dora-core.mjs`, fixed so it never
+moves. An episode whose first failure is before it (a failed Production deployment or a failed
+migrate, seed or sync run, the same rule for both) is saved in `dora_alarms` with no send, is not
+counted in `alarms` or `sent` (the check reports it as `openBeforeStart`), and is listed on
+`/admin/dora` and the Deploys tab in a separate, quieter "Open before the alarm started" list. It
+leaves that list the way any alarm clears: at the first check after the app is green again. Rows
+emailed before this rule (the WitUS Agent Evals July failure, emailed by that first run) keep their
+`sent_at` as history and move to the same list. Failures that begin after the instant are emailed
+exactly as before, once each. The classifier is `planAlarm` (tests in `scripts/lib/dora.test.mjs`).
+
 Trigger: `.github/workflows/dora-alarm.yml`, hourly (minute 17) and by hand, POSTs to
 `/api/cron/dora-alarm` with `Authorization: Bearer <CRON_SECRET>`. GitHub Actions holds the value as
 `WITUS_CRON_SECRET`; it must equal Vercel's `CRON_SECRET`. Vercel's daily cron (cost snapshot) is
@@ -169,3 +183,8 @@ unchanged.
     right after Tasks, and the Deploys tab links to it.
 11. **Bounds.** Per repo: up to 300 deployments back to 90 days, up to 800 commits of main back to
     100 days (a row notes when that cap cut the history), and 100 runs per post-deploy workflow.
+12. **Pre-existing failures (2026-12-01).** The first alarm run emailed a failure open since July
+    2026 (WitUS Agent Evals). BAM chose to skip failures that were already open when the alarm
+    started and list them apart; see "The alarm" above. With Actions read on the token (granted the
+    same day), failed migrate, seed and sync runs are counted, and the same start rule applies to
+    them.
