@@ -3,9 +3,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  ALARM_STARTED_AT,
   DAY_MS,
   HOUR_MS,
   alarmCandidates,
+  alarmKey,
   appTimeline,
   commitRange,
   costPerChange,
@@ -16,7 +18,9 @@ import {
   isFixSubject,
   isPostDeployWorkflow,
   leadTimes,
+  openBeforeAlarm,
   percentile,
+  planAlarm,
   projectSlug,
   spread,
   statusRecords,
@@ -261,6 +265,78 @@ test("alarmCandidates lists open episodes older than an hour, once each", () => 
   assert.equal(c.length, 1);
   assert.equal(c[0].app, "learn-witus");
   assert.equal(c[0].failedAt, NOW - 2 * HOUR_MS);
+});
+
+// ---- the alarm's start instant (BAM's decision, task 159, 2026-12-01) -------------------------
+
+test("ALARM_STARTED_AT is the first successful alarm run, 2026-11-11 22:42:58 UTC", () => {
+  assert.equal(new Date(ALARM_STARTED_AT).toISOString(), "2026-11-11T22:42:58.000Z");
+});
+
+test("openBeforeAlarm: before the start instant is true, at or after it is false, Dates work", () => {
+  const S = Date.parse("2026-11-11T22:42:58Z");
+  assert.equal(openBeforeAlarm(S - 1, S), true);
+  assert.equal(openBeforeAlarm(S, S), false);
+  assert.equal(openBeforeAlarm(S + HOUR_MS, S), false);
+  assert.equal(openBeforeAlarm(new Date("2026-07-31T12:00:00Z")), true);
+  assert.equal(openBeforeAlarm(new Date("2026-11-12T00:00:00Z")), false);
+});
+
+const START = T0 + 5 * DAY_MS;
+const cand = (app, sha, kind, failedAt) => ({ app, name: app, repo: `o/${app}`, sha, kind, failedAt, detail: null, url: null });
+const row = (c, extra = {}) => ({ app: c.app, sha: c.sha, kind: c.kind, failedAt: new Date(c.failedAt), sentAt: null, resolvedAt: null, ...extra });
+const plan = (candidates, rows, canSee = () => true) =>
+  planAlarm({ candidates, rows, openKeys: new Set(candidates.map(alarmKey)), canSee, startedAt: START });
+
+test("planAlarm mails a new failure that began after the start, once", () => {
+  const c = cand("fly-witus", "abc", "deploy", START + HOUR_MS);
+  const first = plan([c], []);
+  assert.deepEqual([first.send.length, first.alreadySent.length, first.before.length], [1, 0, 0]);
+  const second = plan([c], [row(c, { sentAt: new Date(START + 3 * HOUR_MS) })]);
+  assert.deepEqual([second.send.length, second.alreadySent.length, second.before.length], [0, 1, 0]);
+});
+
+test("planAlarm retries a new failure whose send failed (row with no sent_at)", () => {
+  const c = cand("fly-witus", "abc", "deploy", START + HOUR_MS);
+  assert.equal(plan([c], [row(c)]).send.length, 1);
+});
+
+test("planAlarm never mails a failure open before the start, with or without a row", () => {
+  const c = cand("agent-evals", "9085460", "deploy", Date.parse("2026-07-31T12:00:00Z"));
+  const none = plan([c], []);
+  assert.deepEqual([none.send.length, none.alreadySent.length, none.before.length], [0, 0, 1]);
+  const pending = plan([c], [row(c)]);
+  assert.deepEqual([pending.send.length, pending.before.length], [0, 1]);
+});
+
+test("planAlarm moves an already-mailed pre-start row to before, not alreadySent", () => {
+  const c = cand("agent-evals", "9085460", "deploy", START - 100 * DAY_MS);
+  const p = plan([c], [row(c, { sentAt: new Date(START + 60_000) })]);
+  assert.deepEqual([p.send.length, p.alreadySent.length, p.before.length], [0, 0, 1]);
+});
+
+test("planAlarm applies the start rule to failed post-deploy workflow runs too", () => {
+  const old = cand("learn-witus", "d567a0d", "workflow:Seed production courses", START - 23 * HOUR_MS);
+  const fresh = cand("invest-witus", "e1", "workflow:Migrate production database", START + 2 * HOUR_MS);
+  const p = plan([old, fresh], []);
+  assert.deepEqual(p.before.map((c) => c.app), ["learn-witus"]);
+  assert.deepEqual(p.send.map((c) => c.app), ["invest-witus"]);
+});
+
+test("planAlarm resolves rows no longer open, before and after the start alike, only where seen", () => {
+  const old = cand("agent-evals", "9085460", "deploy", START - DAY_MS);
+  const fresh = cand("fly-witus", "abc", "workflow:Migrate production database", START + HOUR_MS);
+  const gone = [row(old, { sentAt: new Date(START) }), row(fresh, { sentAt: new Date(START + 2 * HOUR_MS) })];
+  const p = planAlarm({ candidates: [], rows: gone, openKeys: new Set(), canSee: () => true, startedAt: START });
+  assert.equal(p.resolve.length, 2);
+  // Still open: not resolved.
+  assert.equal(planAlarm({ candidates: [], rows: gone, openKeys: new Set(gone.map(alarmKey)), canSee: () => true, startedAt: START }).resolve.length, 0);
+  // Workflow runs not readable this time: only the deploy row resolves.
+  const blind = planAlarm({ candidates: [], rows: gone, openKeys: new Set(), canSee: (r) => !r.kind.startsWith("workflow:"), startedAt: START });
+  assert.deepEqual(blind.resolve.map((r) => r.app), ["agent-evals"]);
+  // Already resolved rows are left alone.
+  const done = [row(old, { resolvedAt: new Date(START) })];
+  assert.equal(planAlarm({ candidates: [], rows: done, openKeys: new Set(), canSee: () => true, startedAt: START }).resolve.length, 0);
 });
 
 const APPS = [

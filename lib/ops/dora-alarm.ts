@@ -4,7 +4,7 @@ import type { Db } from "@/db";
 import { doraAlarms } from "@/db/schema";
 import { getEnv } from "@/lib/env";
 import { sendMail } from "@/lib/mailgun";
-import { alarmCandidates, ALARM_AFTER_MS } from "./dora-core.mjs";
+import { alarmCandidates, alarmKey, ALARM_AFTER_MS, ALARM_STARTED_AT, openBeforeAlarm, planAlarm } from "./dora-core.mjs";
 import { loadDoraOverview } from "./dora";
 
 /**
@@ -14,13 +14,17 @@ import { loadDoraOverview } from "./dora";
  * deployment of that app, sends ONE email to ADMIN_EMAIL through Mailgun. dora_alarms keys each
  * failure by (app, sha, kind) so it never repeats; a failed send leaves sent_at null and the next
  * hour retries. Rows whose app is green again get resolved_at, which clears the Deploys banner.
+ * A failure that began before the alarm started (ALARM_STARTED_AT, BAM's decision of 2026-12-01) is
+ * saved for the "open before the alarm started" lists but never emailed and never counted as sent.
  */
 
 export const SITE = "https://www.witus.online";
 
 export type AlarmRun = {
-  /** Open failures older than 60 minutes right now. */
+  /** Open failures older than 60 minutes right now that began after the alarm started. */
   alarms: number;
+  /** Open failures older than 60 minutes that began before the alarm started (never emailed). */
+  openBeforeStart: number;
   sent: number;
   alreadySent: number;
   resolved: number;
@@ -58,8 +62,6 @@ function message(c: Candidate, now: number) {
   };
 }
 
-const key = (r: { app: string; sha: string; kind: string }) => `${r.app}\n${r.sha}\n${r.kind}`;
-
 /** One alarm check. Never throws; every failure is a labelled result. */
 export async function runDoraAlarm(db: Db, now = Date.now()): Promise<AlarmResult> {
   const env = getEnv();
@@ -73,7 +75,7 @@ export async function runDoraAlarm(db: Db, now = Date.now()): Promise<AlarmResul
     ALARM_AFTER_MS,
   );
   const openKeys = new Set(
-    overview.apps.flatMap((a) => a.timeline.episodes.filter((e) => e.end == null).map((e) => key({ app: a.slug, sha: e.sha, kind: e.kind }))),
+    overview.apps.flatMap((a) => a.timeline.episodes.filter((e) => e.end == null).map((e) => alarmKey({ app: a.slug, sha: e.sha, kind: e.kind }))),
   );
 
   let existing: (typeof doraAlarms.$inferSelect)[];
@@ -86,17 +88,37 @@ export async function runDoraAlarm(db: Db, now = Date.now()): Promise<AlarmResul
     }
     return { ok: false, error: `Could not read dora_alarms (${err instanceof Error ? err.name : "unknown error"}).`, code: "db_error" };
   }
-  const byKey = new Map(existing.map((r) => [key(r), r]));
+  // Resolve only where this read could have seen the failure: the app's deployments were read, and
+  // for a workflow alarm its workflow runs were read too.
+  const appsBySlug = new Map(overview.apps.map((a) => [a.slug, a]));
+  const plan = planAlarm({
+    candidates,
+    rows: existing,
+    openKeys,
+    canSee: (r: { app: string; kind: string }) => {
+      const a = appsBySlug.get(r.app);
+      return Boolean(a?.readOk && (!r.kind.startsWith("workflow:") || a.actions === "ok"));
+    },
+  });
 
-  const run: AlarmRun = { alarms: candidates.length, sent: 0, alreadySent: 0, resolved: 0, errors: [] };
+  const run: AlarmRun = { alarms: plan.send.length + plan.alreadySent.length, openBeforeStart: plan.before.length, sent: 0, alreadySent: plan.alreadySent.length, resolved: 0, errors: [] };
   const mailReady = Boolean(process.env.MAILGUN_API_KEY && process.env.MAILGUN_DOMAIN);
 
-  for (const c of candidates) {
-    const row = byKey.get(key({ app: c.app, sha: c.sha, kind: c.kind }));
-    if (row?.sentAt) {
-      run.alreadySent += 1;
-      continue;
+  const save = async (c: Candidate, sentAt: Date | null, detail: string) => {
+    try {
+      await db
+        .insert(doraAlarms)
+        .values({ app: c.app, sha: c.sha, kind: c.kind, failedAt: new Date(c.failedAt), sentAt, detail })
+        .onConflictDoUpdate({
+          target: [doraAlarms.app, doraAlarms.sha, doraAlarms.kind],
+          set: { sentAt: sql`coalesce(${doraAlarms.sentAt}, excluded.sent_at)`, detail, resolvedAt: null },
+        });
+    } catch (err) {
+      run.errors.push(`${c.name}: the alarm row was not saved (${err instanceof Error ? err.name : "unknown error"}).`);
     }
+  };
+
+  for (const c of plan.send) {
     const m = message(c, now);
     let sentAt: Date | null = null;
     if (!mailReady) {
@@ -108,26 +130,14 @@ export async function runDoraAlarm(db: Db, now = Date.now()): Promise<AlarmResul
         run.sent += 1;
       } else run.errors.push(`${c.name}: the email was not sent (${(res.detail ?? "Mailgun error").slice(0, 120)}).`);
     }
-    try {
-      await db
-        .insert(doraAlarms)
-        .values({ app: c.app, sha: c.sha, kind: c.kind, failedAt: new Date(c.failedAt), sentAt, detail: m.detail })
-        .onConflictDoUpdate({
-          target: [doraAlarms.app, doraAlarms.sha, doraAlarms.kind],
-          set: { sentAt: sql`coalesce(${doraAlarms.sentAt}, excluded.sent_at)`, detail: m.detail, resolvedAt: null },
-        });
-    } catch (err) {
-      run.errors.push(`${c.name}: the alarm row was not saved (${err instanceof Error ? err.name : "unknown error"}).`);
-    }
+    await save(c, sentAt, m.detail);
   }
+  // Open before the alarm started: a row (so the lists can show it) and no email. An older check's
+  // sent_at stays as it was (coalesce), so the history of the July send is kept.
+  const unresolved = new Set(existing.filter((r) => !r.resolvedAt).map(alarmKey));
+  for (const c of plan.before) if (!unresolved.has(alarmKey(c))) await save(c, null, message(c, now).detail);
 
-  // Resolve rows whose failure is no longer open, only where this read could have seen it: the
-  // app's deployments were read, and for a workflow alarm its workflow runs were read too.
-  const appsBySlug = new Map(overview.apps.map((a) => [a.slug, a]));
-  for (const r of existing) {
-    const a = appsBySlug.get(r.app);
-    if (r.resolvedAt || !a?.readOk || openKeys.has(key(r))) continue;
-    if (r.kind.startsWith("workflow:") && a.actions !== "ok") continue;
+  for (const r of plan.resolve) {
     try {
       await db
         .update(doraAlarms)
@@ -143,7 +153,16 @@ export async function runDoraAlarm(db: Db, now = Date.now()): Promise<AlarmResul
   return { ok: true, data: run };
 }
 
-export type OpenAlarm = { app: string; sha: string; kind: string; failedAt: Date; sentAt: Date | null; detail: string | null };
+export type OpenAlarm = {
+  app: string;
+  sha: string;
+  kind: string;
+  failedAt: Date;
+  sentAt: Date | null;
+  detail: string | null;
+  /** The failure began before the alarm started: listed apart, never emailed by the current rule. */
+  openBefore: boolean;
+};
 
 /**
  * Unresolved alarms for the Deploys tab banner, from the database only (no GitHub read). Empty when
@@ -152,10 +171,10 @@ export type OpenAlarm = { app: string; sha: string; kind: string; failedAt: Date
 export async function openAlarms(db: Db): Promise<OpenAlarm[]> {
   try {
     const rows = await db.select().from(doraAlarms).where(isNull(doraAlarms.resolvedAt));
-    return rows.map((r) => ({ app: r.app, sha: r.sha, kind: r.kind, failedAt: r.failedAt, sentAt: r.sentAt, detail: r.detail }));
+    return rows.map((r) => ({ app: r.app, sha: r.sha, kind: r.kind, failedAt: r.failedAt, sentAt: r.sentAt, detail: r.detail, openBefore: openBeforeAlarm(r.failedAt) }));
   } catch {
     return [];
   }
 }
 
-export { kindLabel };
+export { kindLabel, ALARM_STARTED_AT };
