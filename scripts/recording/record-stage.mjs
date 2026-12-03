@@ -29,7 +29,8 @@
 //                                          (only for commands that print nothing, like `clear`)
 //   { scrollTo: "text", above?: n }        scroll so the first line holding text is near the top
 //   { scrollBottom: true }
-//   { code: { git, sha, path, from, to, hl: ["12-14"], label? } }   show lines from..to at sha
+//   { code: { git, sha, path, from, to, hl: ["12-14"], label?, size? } }   show lines from..to at sha
+//                                          (size: font px, for wide files such as markdown tables)
 //   { split: [codeA, codeB], label? }      two code slices side by side (smaller type)
 //   { hold: ms }                           just wait
 // After the steps, each shot holds until its VOICE line (about 140 words a minute) fits.
@@ -220,7 +221,8 @@ for (const [i, shot] of take.shots.entries()) {
     } else if (s.code) {
       const f = codeFragment(s.code);
       const label = s.code.label ?? `${s.code.repo ?? take.meta?.repo ?? ""} @ ${s.code.sha}   ${s.code.path}  (lines ${s.code.from} to ${s.code.to})`;
-      await page.evaluate(({ f, label }) => { window.stage.code(f.html, f.css); window.stage.show("code"); window.stage.label(label); }, { f, label });
+      const css = f.css + (s.code.size ? `\n#code .src{font-size:${s.code.size}px}` : "");
+      await page.evaluate(({ f, css, label }) => { window.stage.code(f.html, css); window.stage.show("code"); window.stage.label(label); }, { f, css, label });
       pane = "code";
     } else if (s.split) {
       // Two files side by side: { split: [codeA, codeB] }, each like a `code` step.
