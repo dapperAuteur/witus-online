@@ -281,8 +281,9 @@ Full definitions: `docs/02-dora-metrics.md`. It reads GitHub with `GITHUB_ROADMA
 cached entry, five minutes, expired by **Refresh now**) and the usage archive from the app database.
 
 Token permissions: Contents, Metadata, Deployments and Commit statuses read (as Deploys), plus
-**Actions: Read-only** for the post-deploy workflow runs (task 159). Without Actions read the page
-says "needs Actions read on the token" and computes everything else from deployment statuses.
+**Actions: Read-only** for the post-deploy workflow runs (task 159; granted 2026-12-01). Without
+Actions read the page says "needs Actions read on the token" and computes everything else from
+deployment statuses.
 
 ### The alarm
 
@@ -290,7 +291,10 @@ says "needs Actions read on the token" and computes everything else from deploym
 `https://www.witus.online/api/cron/dora-alarm` with `Authorization: Bearer $WITUS_CRON_SECRET`.
 The route emails `ADMIN_EMAIL` through Mailgun once per failure open more than 60 minutes, records
 it in `dora_alarms`, and marks rows resolved when the app is green again (the Deploys tab banner
-reads the unresolved rows). It needs, on the site, `CRON_SECRET`, `GITHUB_ROADMAP_TOKEN`,
+reads the unresolved rows). A failure that was already open when the alarm started (2026-11-11
+22:42:58 UTC, the first successful run; `ALARM_STARTED_AT` in `lib/ops/dora-core.mjs`) is never
+emailed: it is saved, counted as `openBeforeStart`, and listed apart on `/admin/dora` and the
+Deploys tab as "Open before the alarm started" (task 159, BAM's decision of 2026-12-01). It needs, on the site, `CRON_SECRET`, `GITHUB_ROADMAP_TOKEN`,
 `MAILGUN_API_KEY`, `MAILGUN_DOMAIN`, `ADMIN_EMAIL` and `EMAIL_FROM`; in GitHub, the repository
 secret `WITUS_CRON_SECRET` with the same value as `CRON_SECRET`.
 
@@ -298,7 +302,7 @@ Answers (JSON `{ ok, data }` or `{ ok: false, error, code }`):
 
 | HTTP | Meaning |
 | --- | --- |
-| 200 | Ran. `data.alarms` open failures past an hour, `sent` emailed now, `alreadySent`, `resolved` |
+| 200 | Ran. `data.alarms` open failures past an hour that began after the alarm started, `sent` emailed now, `alreadySent`, `openBeforeStart` (open before the alarm started, never emailed), `resolved` |
 | 401 | Wrong or missing bearer: the two secrets differ |
 | 502 | Ran, but a send or a row save failed (`mail_not_configured` or `partial_failure`); the next hour retries |
 | 503 | `cron_secret_missing` (set CRON_SECRET on Vercel, redeploy), `github_token_missing`, or `no_table` (migration 0011 has not run) |
@@ -333,5 +337,5 @@ printf 'Authorization: Bearer %s\n' "$(security find-generic-password -s witus-c
   | curl -sS -X POST -H @- https://www.witus.online/api/cron/dora-alarm | jq .
 ```
 
-Expected when nothing is failing: `{"ok":true,"data":{"alarms":0,"sent":0,"alreadySent":0,"resolved":0,"errors":[]}}`.
+Expected when nothing is failing: `{"ok":true,"data":{"alarms":0,"openBeforeStart":0,"sent":0,"alreadySent":0,"resolved":0,"errors":[]}}`.
 A run is safe to repeat: an alarm already emailed is counted in `alreadySent` and never sent again.

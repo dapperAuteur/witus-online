@@ -144,9 +144,12 @@ export function ErrorRow({ label, message }: { label: string; message: string })
 
 export const kindText = (kind: string) => (kind === "deploy" ? "Production deployment failed" : `${kind.replace(/^workflow:/, "")} failed`);
 
+/** "2026-11-10 23:43 UTC". */
+export const utcMinute = (ms: number) => `${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+
 /** "since 2026-11-10 23:43 UTC (1.2 h)". */
 export function since(start: number, now: number) {
-  return `since ${new Date(start).toISOString().slice(0, 16).replace("T", " ")} UTC (${duration(now - start)})`;
+  return `since ${utcMinute(start)} (${duration(now - start)})`;
 }
 
 export function OpenFailure({ name, repo, e, now }: { name: string; repo: string; e: DoraEpisode; now: number }) {
@@ -163,6 +166,24 @@ export function OpenFailure({ name, repo, e, now }: { name: string; repo: string
         </>
       ) : null}
       {now - e.start > 60 * 60_000 ? <span className="block text-xs text-red-200/80">Past 60 minutes: the hourly alarm emails this once.</span> : null}
+    </li>
+  );
+}
+
+/** A failure already open when the alarm started: the same facts, quieter, and no alarm line. */
+export function OpenBeforeFailure({ name, repo, e, now }: { name: string; repo: string; e: DoraEpisode; now: number }) {
+  return (
+    <li className="rounded-lg border border-slate-700 bg-slate-900/40 px-3 py-2 text-sm text-slate-300">
+      <span className="font-semibold text-slate-200">{name}</span>: {kindText(e.kind)} on <Sha repo={repo} sha={e.sha} />, {since(e.start, now)}
+      {e.failures > 1 ? `, ${e.failures} failures since` : ""}
+      {e.url ? (
+        <>
+          {" · "}
+          <a href={e.url} target="_blank" rel="noopener noreferrer" className={link}>
+            Log<span className="sr-only"> of the failure (opens in new tab)</span>
+          </a>
+        </>
+      ) : null}
     </li>
   );
 }

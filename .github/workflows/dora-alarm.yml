@@ -2,7 +2,8 @@
 # "DORA metrics and the failed-deploy alarm"). POSTs to https://www.witus.online/api/cron/dora-alarm
 # with the cron secret. The site does the work: it reads every registry repo's Production
 # deployments and post-deploy workflow runs, and emails BAM once (Mailgun) for each failure open for
-# more than 60 minutes with no later green deployment. Vercel's own cron (vercel.json) runs once a
+# more than 60 minutes with no later green deployment; a failure already open before the alarm's
+# first run (2026-11-11 22:42 UTC) is never emailed. Vercel's own cron (vercel.json) runs once a
 # day on this plan, so the hourly trigger lives here; the daily cost-snapshot cron is unchanged.
 #
 # Secret: WITUS_CRON_SECRET, the SAME value as CRON_SECRET on the Vercel project (Production). Set
@@ -56,14 +57,15 @@ jobs:
           sent=$(jq -r '.data.sent // 0' body.json 2>/dev/null || echo 0)
           already=$(jq -r '.data.alreadySent // 0' body.json 2>/dev/null || echo 0)
           resolved=$(jq -r '.data.resolved // 0' body.json 2>/dev/null || echo 0)
+          before=$(jq -r '.data.openBeforeStart // 0' body.json 2>/dev/null || echo 0)
           error=$(jq -r '.error // ""' body.json 2>/dev/null || echo "")
           {
             echo "### DORA failed-deploy alarm"
             echo
-            echo "HTTP $code: $alarms alarms, $sent emailed now, $already already emailed, $resolved resolved."
+            echo "HTTP $code: $alarms alarms, $sent emailed now, $already already emailed, $resolved resolved, $before open before the alarm started (not emailed)."
             if [ -n "$error" ]; then echo; echo "Error: $error"; fi
           } >> "$GITHUB_STEP_SUMMARY"
-          echo "HTTP $code: $alarms alarms, $sent emailed now, $already already emailed, $resolved resolved."
+          echo "HTTP $code: $alarms alarms, $sent emailed now, $already already emailed, $resolved resolved, $before open before the alarm started (not emailed)."
           if [ "$ok" != "true" ]; then
             echo "::error::Alarm check failed (HTTP $code). ${error:-No JSON answer; see docs/01-operations.md.}"
             exit 1

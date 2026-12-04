@@ -3,10 +3,10 @@ import Link from "next/link";
 import { getDb } from "@/db";
 import { getEnv } from "@/lib/env";
 import { COORDINATION_SLUG, loadDoraCredits, loadDoraOverview, type AppDora, type WindowCredits } from "@/lib/ops/dora";
-import { costPerChange, summarize, weeklyChanges } from "@/lib/ops/dora-core.mjs";
+import { ALARM_STARTED_AT, costPerChange, openBeforeAlarm, summarize, weeklyChanges } from "@/lib/ops/dora-core.mjs";
 import { LoadingRow } from "../loading-row";
 import { RefreshButton } from "../tasks/refresh-button";
-import { credits, DoraRow, DoraTableHead, ErrorRow, link, OpenFailure, type RowCost, type RowNumbers } from "./dora-parts";
+import { credits, DoraRow, DoraTableHead, ErrorRow, link, OpenBeforeFailure, OpenFailure, utcMinute, type RowCost, type RowNumbers } from "./dora-parts";
 
 export const dynamic = "force-dynamic";
 
@@ -81,7 +81,11 @@ async function DoraBody({ days }: { days: number }) {
   const rows = overview.apps
     .map((a) => ({ a, n: summarize([a.timeline], now, days) as RowNumbers }))
     .sort((x, y) => Number(y.a.readOk) - Number(x.a.readOk) || y.n.changes - x.n.changes || x.a.name.localeCompare(y.a.name));
-  const open = readable.flatMap((a) => a.timeline.episodes.filter((e) => e.end == null).map((e) => ({ a, e }))).sort((x, y) => x.e.start - y.e.start);
+  const allOpen = readable.flatMap((a) => a.timeline.episodes.filter((e) => e.end == null).map((e) => ({ a, e }))).sort((x, y) => x.e.start - y.e.start);
+  // BAM's decision (task 159, 2026-12-01): failures already open when the alarm started are listed
+  // apart and never emailed; only failures that began after it are "Failing now".
+  const open = allOpen.filter(({ e }) => !openBeforeAlarm(e.start));
+  const openBefore = allOpen.filter(({ e }) => openBeforeAlarm(e.start));
 
   const costOf = (a: AppDora, n: RowNumbers): RowCost => {
     if (!win) return ZERO_COST;
@@ -106,8 +110,25 @@ async function DoraBody({ days }: { days: number }) {
           </ul>
         </section>
       ) : (
-        <p role="status" className="text-sm text-emerald-200">No app has an open production failure.</p>
+        <p role="status" className="text-sm text-emerald-200">
+          {openBefore.length ? "No production failure has begun since the alarm started." : "No app has an open production failure."}
+        </p>
       )}
+
+      {openBefore.length ? (
+        <section aria-labelledby="open-before-heading" className="space-y-2">
+          <h2 id="open-before-heading" className="text-sm font-semibold text-slate-300">Open before the alarm started</h2>
+          <p className="text-xs text-slate-400">
+            These began before the hourly alarm&apos;s first run ({utcMinute(ALARM_STARTED_AT)}), so they are never emailed. They
+            leave this list when the app is green again.
+          </p>
+          <ul className="space-y-2">
+            {openBefore.map(({ a, e }) => (
+              <OpenBeforeFailure key={`${a.slug}-${e.sha}-${e.kind}`} name={a.name} repo={a.repo} e={e} now={now} />
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       {overview.needsActions ? (
         <p role="alert" className="rounded-lg border border-amber-600 bg-amber-950/40 p-4 text-sm text-amber-100">
