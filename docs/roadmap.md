@@ -3,7 +3,7 @@ app: witus-online
 name: WitUS
 stage: live
 url: https://www.witus.online
-updated: 2026-11-10
+updated: 2026-12-07
 ---
 
 # Roadmap
@@ -26,6 +26,7 @@ admin roadmap page, so it keeps the shared five-section format.
 - Run button for every app's post-deploy workflows on the admin (post-deploy automation rule)
 
 ## Backlog
+- Shared UI rule: make a manual System / Light / Dark theme switch mandatory, with the page saying which mode it shows; waits for the next rules change (BAM, 2026-12-07; `plans/future/shared-rules-next-version.md`)
 - Record each Claude response's working directory in the usage archive, so helper work is charged to the repo it changed instead of the coordination line
 
 ## Blocked on
