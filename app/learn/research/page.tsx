@@ -98,7 +98,7 @@ export default function ResearchPage() {
           Working notes live on the blog.
         </h2>
         <p className="text-sm text-slate-400 leading-relaxed mb-4">
-          70+ articles across technology, education, fitness, and related
+          Articles across technology, education, fitness, and related
           research threads. The blog is where the thinking-out-loud happens.
         </p>
         <a
