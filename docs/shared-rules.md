@@ -1,4 +1,4 @@
-<!-- witus-shared-rules v12 -->
+<!-- witus-shared-rules v13 -->
 # WitUS shared CLAUDE.md rules (canonical source)
 
 **This file is the single source of truth for the process rules every WitUS ecosystem repo carries.**
@@ -26,7 +26,7 @@ script uses it to report which repos are stale.
 
 <!-- The content below is what the sync script injects. Keep it self-contained and repo-agnostic. -->
 
-<!-- BEGIN:witus-shared-rules v12 -->
+<!-- BEGIN:witus-shared-rules v13 -->
 <!-- MANAGED BLOCK — do not edit by hand. Source: gemini/witus/docs/shared-rules.md.
      Update the source, then run `node scripts/sync-claude-rules.mjs` in the witus repo. -->
 
@@ -182,9 +182,10 @@ Apps that send from the witus.online domain use **Mailgun** (env `MAILGUN_API_KE
 witus-inbox is the reference), because Mailgun sends from that domain. **Exception: CentenarianOS** sends
 through **Resend** from centenarianos.com (env `RESEND_API_KEY`, `RESEND_FROM_EMAIL`), BAM's choice of
 2026-12-05, to show a second tool in the ecosystem: keep it on Resend and do not move it to Mailgun. In every
-other app, never add Resend as a dependency, and never name it in a PRD, brief, README, CLAUDE.md or cloud
-prompt; when a doc for another app says Resend, fix it in the same change. flashlearn-ai still sends through
-Resend (2026-10-23): move it to Mailgun the next time a session touches its email code. **Why:** Create.WitUS's
+other app, never add Resend or a second mailer (an SMTP client such as nodemailer) as a dependency, and never
+name Resend in a PRD, brief, README, CLAUDE.md or cloud prompt; when a doc for another app says Resend, fix it
+in the same change. flashlearn-ai is Mailgun-only since 2026-12-07: its unused Resend package and an SMTP path
+were removed, and a test there fails if another mailer comes back. **Why:** Create.WitUS's
 PRD, CLAUDE.md and README kept specifying Resend after Mailgun was chosen, so the wrong mailer resurfaced in
 later sessions (BAM, 2026-10-23: "ensure we don't have this error again"); CentenarianOS is the one deliberate
 exception (BAM, 2026-12-05: "I'd like to use resend for this repo to show use of different tools in ecosystem").
@@ -262,4 +263,4 @@ default Neon+Drizzle+pnpm+Vitest stack) are consolidated in `gemini/witus/docs/s
 Read it before writing UI or API code. Two repos are grandfathered on Supabase+Jest and documented
 there as exceptions.
 
-<!-- END:witus-shared-rules v12 -->
+<!-- END:witus-shared-rules v13 -->
