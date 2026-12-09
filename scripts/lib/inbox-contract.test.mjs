@@ -57,12 +57,41 @@ const ACCEPTED = [
   `${"a".repeat(249)}@x.com`, // 255 characters, the limit
 ];
 
-test("the email pattern is zod's own, character for character (fails if a zod upgrade changes it)", () => {
-  assert.equal(INBOX_EMAIL_PATTERN.source, z.regexes.email.source);
-  assert.equal(INBOX_EMAIL_PATTERN.flags, z.regexes.email.flags);
+// The pattern the Inbox runs (zod 4.3.6, witus-inbox package-lock.json on 2026-12-09).
+const INBOX_ZOD_4_3_6_EMAIL =
+  "^(?!\\.)(?!.*\\.\\.)([A-Za-z0-9_'+\\-\\.]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$";
+
+test("the email pattern is the Inbox's (zod 4.3.6), and the limits match its schema", () => {
+  assert.equal(INBOX_EMAIL_PATTERN.source, INBOX_ZOD_4_3_6_EMAIL);
+  assert.equal(INBOX_EMAIL_PATTERN.flags, "");
   assert.equal(INBOX_EMAIL_MAX, 255);
   assert.equal(INBOX_NAME_MAX, 255);
   assert.equal(INBOX_FORM_TYPE_MAX, 120);
+});
+
+// This repo's zod (4.6.7 from the lockfile) writes the email pattern differently from the Inbox's
+// 4.3.6 but accepts the same addresses, so a text comparison fails while behavior agrees. This test
+// compares behavior: every string up to four characters long from an alphabet of the characters
+// the two patterns treat differently (dots, quotes, symbols, @, space, newline, non-ASCII), placed
+// in the local part, the domain and the top-level domain. It fails if a zod upgrade changes which
+// addresses zod accepts; then check the Inbox's installed zod before touching the pattern.
+test("isInboxEmail agrees with the installed zod's email check on every short string (fails if zod's behavior drifts)", () => {
+  const alphabet = ["a", "Z", "0", "_", "'", "+", "-", ".", "@", "!", " ", "\n", "é"];
+  const strings = [""];
+  for (let length = 1; length <= 4; length += 1) {
+    for (const prefix of strings.filter((s) => s.length === length - 1)) {
+      for (const ch of alphabet) strings.push(prefix + ch);
+    }
+  }
+  const shapes = (s) => [s, `${s}@ex.com`, `x${s}y@ex.com`, `x@${s}.com`, `x@ex.${s}`, `x@a${s}b.cd`];
+  const disagreements = [];
+  for (const s of strings) {
+    for (const address of shapes(s)) {
+      if (isInboxEmail(address) !== inboxEmail.safeParse(address).success) disagreements.push(address);
+    }
+  }
+  assert.deepEqual(disagreements.slice(0, 10), [], `${disagreements.length} disagreements with zod`);
+  assert.ok(strings.length > 30_000, "the corpus was built");
 });
 
 test("addresses the old check accepted and the Inbox refuses are now refused at the form", () => {
