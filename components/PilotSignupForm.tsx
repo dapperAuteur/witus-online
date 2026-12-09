@@ -4,6 +4,7 @@ import { useActionState } from "react";
 import { useFormStatus } from "react-dom";
 import TurnstileWidget from "@/components/TurnstileWidget";
 import { pilotSignupAction, type FormState } from "@/app/educators/actions";
+import { INBOX_EMAIL_MAX, INBOX_NAME_MAX } from "@/lib/inbox-contract.mjs";
 
 const ROLES = [
   "Teacher",
@@ -78,11 +79,11 @@ export default function PilotSignupForm() {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <label className="flex flex-col gap-2">
           <span className={labelClass}>Name</span>
-          <input className={inputClass} type="text" name="name" required autoComplete="name" />
+          <input className={inputClass} type="text" name="name" required maxLength={INBOX_NAME_MAX} autoComplete="name" />
         </label>
         <label className="flex flex-col gap-2">
           <span className={labelClass}>Email</span>
-          <input className={inputClass} type="email" name="email" required autoComplete="email" />
+          <input className={inputClass} type="email" name="email" required maxLength={INBOX_EMAIL_MAX} autoComplete="email" />
         </label>
       </div>
 

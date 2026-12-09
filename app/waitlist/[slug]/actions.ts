@@ -1,7 +1,7 @@
 "use server";
 
 import { headers } from "next/headers";
-import { sendToInbox } from "@/lib/inbox-sender";
+import { submitToInbox } from "@/lib/inbox-sender";
 import { products } from "@/lib/products";
 import { TURNSTILE_FORM_FIELD, verifyTurnstile } from "@/lib/turnstile";
 import {
@@ -44,23 +44,8 @@ export async function joinWaitlistAction(
     ip,
     limiter,
     verifyBot: () => verifyTurnstile(field(TURNSTILE_FORM_FIELD) || null, ip === "unknown" ? null : ip),
-    send: async (submission) => {
-      const inboxUrl = process.env.INBOX_INGEST_URL;
-      const sourceSlug = process.env.INBOX_SOURCE_SLUG;
-      const hmacSecret = process.env.INBOX_INGEST_SECRET;
-      if (!inboxUrl || !sourceSlug || !hmacSecret) {
-        console.error("[waitlist] inbox not configured", { form_type: submission.form_type });
-        return { ok: false, status: 0 };
-      }
-      const result = await sendToInbox({ inboxUrl, sourceSlug, hmacSecret, submission });
-      if (!result.ok) {
-        console.error("[inbox-sender] failed", {
-          source: sourceSlug,
-          form_type: submission.form_type,
-          http_status: result.status,
-        });
-      }
-      return result;
-    },
+    // Never throws; logs a missing env, a network error or a refusal with the form type and
+    // HTTP status (0 when nothing came back).
+    send: (submission) => submitToInbox(submission),
   });
 }
