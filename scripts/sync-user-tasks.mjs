@@ -20,6 +20,13 @@
  * The script prints each such task with its absolute file path; Claude moves that file to
  * completed/ and updates the index Status, and the next upload removes the row.
  *
+ * Notes and questions: BAM can leave a note or ask Claude a question on any open task on
+ * /admin/tasks. Every run that reads the database (--check included) prints the unread ones right
+ * after the "marked done" list, grouped by app, with a short id, the task file and the text. A
+ * session answers the ones for the repo it works in with scripts/task-notes.mjs (--reply, or --seen
+ * to acknowledge a note). Before migration 0012 reaches the database this prints a one-line notice
+ * and the sync carries on.
+ *
  * Secrets: a task file that matches an obvious secret pattern (connection string with a password,
  * sk_/sb_secret_ keys, JWT-looking tokens, GitHub tokens, private keys ...; see SECRET_PATTERNS in
  * lib/operator-tasks/core.mjs) is never uploaded. Its row keeps the index text and says the body
@@ -37,7 +44,8 @@ import { fileURLToPath } from "node:url";
 import { neon } from "@neondatabase/serverless";
 import { config as loadEnv } from "dotenv";
 import { collectRepo } from "./lib/user-tasks-collect.mjs";
-import { readSiteDone, replaceAppTasks } from "./lib/user-tasks-db.mjs";
+import { readSiteDone, readSiteNotes, replaceAppTasks } from "./lib/user-tasks-db.mjs";
+import { formatNotesReport, isMissingRelation } from "../lib/operator-tasks/notes.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const args = new Set(process.argv.slice(2));
@@ -166,6 +174,18 @@ try {
     }
   } else {
     console.log("\nNothing marked done on the site since the last reconcile.");
+  }
+
+  // Notes never fail the sync: a missing table (migration 0012 not applied) or a read error is
+  // one line, and the upload still runs.
+  try {
+    console.log(`\n${formatNotesReport(await readSiteNotes(sql))}`);
+  } catch (err) {
+    console.log(
+      isMissingRelation(err, "operator_task_note")
+        ? "\nNotes and questions: the operator_task_note table is not in this database yet (migration 0012); skipped."
+        : `\nNotes and questions: could not read them (${err instanceof Error ? err.name : "unknown error"}); skipped.`,
+    );
   }
 
   if (CHECK) {
