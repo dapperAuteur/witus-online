@@ -2,6 +2,7 @@
 
 import { useActionState, useState } from "react";
 import { markTaskDoneAction, undoTaskDoneAction, type TaskActionResult } from "./actions";
+import { TaskNotes, type NotesPayload } from "./task-notes";
 
 export type TaskItemData = {
   key: string;
@@ -18,12 +19,16 @@ export type TaskItemData = {
   bodyWithheld: string | null;
   doneAt: string | null;
   doneBy: string | null;
+  /** "1 question waiting" (amber) or "2 notes"; null when the task has none. */
+  noteBadge: { text: string; tone: "amber" | "slate" } | null;
 };
+
+type Cells = { scope: string; blocks: string; status: string };
 
 type BodyState =
   | { state: "idle" }
   | { state: "loading" }
-  | { state: "ready"; html: string | null; cells: { scope: string; blocks: string; status: string } }
+  | { state: "ready"; html: string | null; cells: Cells; notes: NotesPayload }
   | { state: "error"; message: string };
 
 const TIER_STYLE = [
@@ -111,18 +116,34 @@ export function TaskItem({ task, showStatus = true }: { task: TaskItemData; show
   const [opened, setOpened] = useState(false);
   const path = `${task.repoPath}/plans/user-tasks/${task.file ?? "00-descriptions.md"}`;
 
+  async function fetchBody() {
+    const res = await fetch(`/admin/tasks/body?key=${encodeURIComponent(task.key)}`, { cache: "no-store" });
+    return (await res.json()) as
+      | { ok: true; data: { html: string | null; cells: Cells; notes?: NotesPayload } }
+      | { ok: false; error: string };
+  }
+
   async function loadBody() {
     if (body.state === "loading" || body.state === "ready") return;
     setBody({ state: "loading" });
     try {
-      const res = await fetch(`/admin/tasks/body?key=${encodeURIComponent(task.key)}`, { cache: "no-store" });
-      const json = (await res.json()) as
-        | { ok: true; data: { html: string | null; cells: { scope: string; blocks: string; status: string } } }
-        | { ok: false; error: string };
+      const json = await fetchBody();
       if (!json.ok) setBody({ state: "error", message: json.error });
-      else setBody({ state: "ready", html: json.data.html, cells: json.data.cells });
+      else setBody({ state: "ready", html: json.data.html, cells: json.data.cells, notes: json.data.notes ?? { state: "error" } });
     } catch {
       setBody({ state: "error", message: "Could not load the task. Check the connection and open it again." });
+    }
+  }
+
+  /** After a note is added or deleted: refetch quietly, keeping the open row on screen. */
+  async function reloadNotes() {
+    try {
+      const json = await fetchBody();
+      if (json.ok) {
+        setBody({ state: "ready", html: json.data.html, cells: json.data.cells, notes: json.data.notes ?? { state: "error" } });
+      }
+    } catch {
+      // The thread keeps its last state; the action's own status line already reported the save.
     }
   }
 
@@ -141,6 +162,17 @@ export function TaskItem({ task, showStatus = true }: { task: TaskItemData; show
             <TierBadge tier={task.tier} label={task.tierLabel} />
             {task.number ? <span className="font-mono text-xs text-slate-400">#{task.number}</span> : null}
             <span className="min-w-0 break-words font-semibold text-slate-100">{task.title}</span>
+            {task.noteBadge ? (
+              <span
+                className={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-xs font-semibold ${
+                  task.noteBadge.tone === "amber"
+                    ? "border-amber-600 bg-amber-950/70 text-amber-200"
+                    : "border-slate-600 bg-slate-900 text-slate-300"
+                }`}
+              >
+                {task.noteBadge.text}
+              </span>
+            ) : null}
           </span>
           {task.blocksPreview ? (
             <span className="break-words text-sm text-slate-300">
@@ -181,6 +213,9 @@ export function TaskItem({ task, showStatus = true }: { task: TaskItemData; show
               <p className="text-sm text-slate-400">No task file for this index row; the index text above is all there is.</p>
             )}
             <p className="break-all font-mono text-xs text-slate-500">{path}</p>
+            {body.state === "ready" ? (
+              <TaskNotes taskKey={task.key} payload={body.notes} onChanged={() => void reloadNotes()} />
+            ) : null}
             {task.doneAt ? (
               <p className="text-sm text-slate-300">
                 Marked done {task.doneAt.slice(0, 16).replace("T", " ")} UTC{task.doneBy ? ` by ${task.doneBy}` : ""}. The next

@@ -10,6 +10,7 @@ import {
   cleanNoteText,
   formatNotesReport,
   formatUtc,
+  isMissingRelation,
   noteBadge,
   noteStatus,
   noteTaskPath,
@@ -89,6 +90,17 @@ test("validateNote with allowReply takes replies and refuses email addresses in 
   });
   const r = validateNote({ kind: "reply", body: "Ask someone@example.org" }, { allowReply: true });
   assert.equal(r.code, "email");
+});
+
+test("isMissingRelation reads wrapped errors and matches the table name exactly", () => {
+  const pg = new Error('relation "operator_task_note" does not exist');
+  const wrapped = new Error("Failed query: select ...", { cause: pg });
+  assert.equal(isMissingRelation(pg, "operator_task_note"), true);
+  assert.equal(isMissingRelation(wrapped, "operator_task_note"), true);
+  assert.equal(isMissingRelation(wrapped, "operator_task"), false);
+  assert.equal(isMissingRelation(new Error('relation "public.operator_task" does not exist'), "operator_task"), true);
+  assert.equal(isMissingRelation(new Error("timeout"), "operator_task_note"), false);
+  assert.equal(isMissingRelation(undefined, "operator_task_note"), false);
 });
 
 test("cleanNoteText strips terminal control characters but keeps tabs and newlines", () => {
