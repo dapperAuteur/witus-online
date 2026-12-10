@@ -3,7 +3,7 @@ app: witus-online
 name: WitUS
 stage: live
 url: https://www.witus.online
-updated: 2026-12-07
+updated: 2026-12-10
 ---
 
 # Roadmap
@@ -28,6 +28,7 @@ admin roadmap page, so it keeps the shared five-section format.
 ## Backlog
 - Shared UI rule: make a manual System / Light / Dark theme switch mandatory, with the page saying which mode it shows; waits for the next rules change (BAM, 2026-12-07; `plans/future/shared-rules-next-version.md`)
 - Record each Claude response's working directory in the usage archive, so helper work is charged to the repo it changed instead of the coordination line
+- Library ebook: every ecosystem test suite, with the command to run it and what a pass and a fail look like (BAM, 2026-12-10; `plans/future/ecosystem-tests-ebook-2026-12-10.md`)
 
 ## Blocked on
 - Actions: Read-only on the roadmap token, for post-deploy workflow data on the DORA page (task 159)
