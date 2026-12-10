@@ -107,6 +107,11 @@ moves every task listed as "Marked done on the site" to `completed/` and updates
 runs the sync without `--check` so https://www.witus.online/admin/tasks matches the queues.
 `scripts/tidy-user-tasks.mjs` (dry run by default, `--write` to move) moves tasks whose index Status
 already says closed.
+The check also prints BAM's notes and questions from /admin/tasks ("Notes and questions from the site").
+A session answers each question for the repo it is working in with
+`node /Users/bam/Code_NOiCloud/ai-builds/gemini/witus/scripts/task-notes.mjs --reply <id> --text "..."`
+(plain words, no secrets, no emails) and marks a note seen with `--seen <id>` once it has acted on it;
+questions for other repos are left for their sessions.
 
 **"Merged" is not done until the production deploy is green.** A task whose last step is a merge stays
 open until /admin/tasks/deploys (or the repo's GitHub deployments) shows that app's newest Production
