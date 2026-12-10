@@ -89,8 +89,10 @@ if (opts.reply !== undefined) {
 }
 
 // ── Database ────────────────────────────────────────────────────────────────────────────────────
-loadEnv({ path: ".env.local", quiet: true });
+// The witus repo's own .env.local first (as in sync-user-tasks.mjs): run from another repo, that
+// repo's .env.local may name its own database, and dotenv never overrides a value already set.
 loadEnv({ path: join(ROOT, ".env.local"), quiet: true });
+loadEnv({ path: ".env.local", quiet: true });
 loadEnv({ quiet: true });
 
 const dbUrl =
@@ -127,6 +129,7 @@ try {
       formatNotesReport(rows, {
         heading: opts.all ? "All notes and questions from the site" : "Notes and questions from the site",
         empty: opts.all ? "No notes or questions." : "No unread notes or questions.",
+        script: fileURLToPath(import.meta.url),
       }),
     );
   }

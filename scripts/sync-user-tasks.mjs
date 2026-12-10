@@ -138,8 +138,10 @@ if (DRY) {
 }
 
 // ── Database ────────────────────────────────────────────────────────────────────────────────────
-loadEnv({ path: ".env.local", quiet: true });
+// The witus repo's own .env.local first: sessions run this by absolute path from other repos, whose
+// .env.local may name their own database (dotenv never overrides a value already set).
 loadEnv({ path: join(ROOT, ".env.local"), quiet: true });
+loadEnv({ path: ".env.local", quiet: true });
 loadEnv({ quiet: true });
 
 const dbUrl =
@@ -179,7 +181,7 @@ try {
   // Notes never fail the sync: a missing table (migration 0012 not applied) or a read error is
   // one line, and the upload still runs.
   try {
-    console.log(`\n${formatNotesReport(await readSiteNotes(sql))}`);
+    console.log(`\n${formatNotesReport(await readSiteNotes(sql), { script: join(ROOT, "scripts/task-notes.mjs") })}`);
   } catch (err) {
     console.log(
       isMissingRelation(err, "operator_task_note")

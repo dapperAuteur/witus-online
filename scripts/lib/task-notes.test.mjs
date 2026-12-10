@@ -231,6 +231,10 @@ test("formatNotesReport: replies, seen times, the empty line, and control charac
   assert.match(out, /2026-12-10 14:05 UTC; by Claude/);
   assert.match(out, /2026-12-10 14:05 UTC; seen 2026-12-10 16:00 UTC/);
   assert.equal(out.includes("\u001b"), false);
+  assert.equal(
+    formatNotesReport([row()], { script: "/abs/witus/scripts/task-notes.mjs" }).split("\n").at(-1),
+    'answer: node /abs/witus/scripts/task-notes.mjs --reply <id> --text "..."   acknowledge: node /abs/witus/scripts/task-notes.mjs --seen <id>',
+  );
   assert.equal(formatNotesReport([]), "No unread notes or questions.");
   assert.equal(formatNotesReport([], { empty: "No notes." }), "No notes.");
 });
