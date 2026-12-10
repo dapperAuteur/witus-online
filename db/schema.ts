@@ -336,6 +336,44 @@ export const operatorTaskEvents = pgTable(
 );
 
 // ---------------------------------------------------------------------------
+// Notes and questions on operator tasks. BAM writes a note or asks Claude a question from an open
+// task on /admin/tasks; `node scripts/sync-user-tasks.mjs` (with or without --check) prints the
+// unread ones at every session start and end, and `node scripts/task-notes.mjs` answers a question
+// (a "reply" row by 'claude') or marks a note seen. There is NO foreign key to operator_task: the
+// sync deletes a task's row when the task closes, and its notes must survive that. So each row
+// keeps a snapshot of the task (app, number, title, repo path, file) from when it was written.
+// ---------------------------------------------------------------------------
+export const operatorTaskNotes = pgTable(
+  "operator_task_note",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** operator_task.key at write time ("<app slug>/<file name>"). Not a foreign key, on purpose. */
+    taskKey: text("task_key").notNull(),
+    app: text("app").notNull(),
+    appName: text("app_name").notNull(),
+    taskNumber: text("task_number"),
+    taskTitle: text("task_title").notNull(),
+    repoPath: text("repo_path").notNull(),
+    taskFile: text("task_file"),
+    /** "note" | "question" (BAM, on the site) | "reply" (Claude, from scripts/task-notes.mjs) */
+    kind: text("kind").notNull(),
+    /** Plain text, 1 to 4,000 characters; refused when it matches a secret pattern. */
+    body: text("body").notNull(),
+    /** BAM's email for a note or question; the literal 'claude' for a reply. */
+    author: text("author").notNull(),
+    /** A reply's parent note id. */
+    replyTo: uuid("reply_to"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Set when a session acknowledges a note (--seen) or answers a question (--reply). */
+    seenAt: timestamp("seen_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("operator_task_note_task_key_idx").on(t.taskKey),
+    index("operator_task_note_created_idx").on(t.createdAt),
+  ]
+);
+
+// ---------------------------------------------------------------------------
 // DORA failed-deploy alarm (/admin/dora, docs/02-dora-metrics.md). The hourly check
 // (.github/workflows/dora-alarm.yml -> /api/cron/dora-alarm) emails BAM once per failure that has
 // stayed red for more than 60 minutes. One row per (app, sha, kind) is both the "never send twice"
