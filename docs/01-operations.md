@@ -209,6 +209,7 @@ Expected output ends with `[✓] migrations applied successfully!`. Re-run the r
 | `0009_operator_tasks.sql` | `operator_task`, `operator_task_event` (admin tasks) plus two indexes | Yes |
 | `0010_library_epub.sql` | `library_document.epub`, `epub_bytes` (nullable; EPUB download on /admin/library) | Yes |
 | `0011_dora_alarms.sql` | `dora_alarms` (failed-deploy alarm sends, /admin/dora) plus one index | Yes |
+| `0012_operator_task_notes.sql` | `operator_task_note` (notes and questions on /admin/tasks) plus two indexes | Yes |
 
 ## Operator task sync (a laptop command, not a post-deploy step)
 
@@ -227,6 +228,30 @@ file that matches a secret pattern is not uploaded; the output names the file, t
 line, never the value. "Mark done" on the site only records the click (with an audit row in
 `operator_task_event`); the next run lists those tasks with their file paths so the session moves
 each file to `completed/`, and the upload after that drops the row.
+
+### Notes and questions on a task
+
+On an open task, BAM can **Save note** or **Ask Claude**. Each entry is a row in `operator_task_note`
+(migration 0012): plain text, at most 4,000 characters, refused when it matches a secret pattern.
+There is no foreign key to `operator_task`, because the sync deletes a task's row when it closes;
+each note keeps a snapshot of the task (app, number, title, repo path, file), and `?tier=notes`
+lists notes on closed tasks under "On tasks that closed". Until the migration reaches the database,
+the page says so and every other part of the tab works.
+
+Both sync commands that read the database (`--check` and the upload) print the unread notes and
+questions after the "Marked done on the site" list. Answering is a laptop command:
+
+```sh
+node scripts/task-notes.mjs                          # unread notes and questions
+node scripts/task-notes.mjs --all --app witus-online # everything for one app, replies included
+node scripts/task-notes.mjs --reply <id> --text "..." # answer (also marks the question seen)
+node scripts/task-notes.mjs --seen <id> [<id>...]    # acknowledge a note after acting on it
+```
+
+Ids accept a unique prefix of 8 or more characters. A reply is stored as a `kind = 'reply'` row by
+`claude` and shows under BAM's question on the page; it is refused when it matches a secret pattern
+or holds an email address. The script reads the same database URL as the sync (the witus
+`.env.local` first, so it works when run by absolute path from another repo) and never prints it.
 
 ## Production deploy check (/admin/tasks/deploys)
 

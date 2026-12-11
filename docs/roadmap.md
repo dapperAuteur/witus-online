@@ -20,6 +20,7 @@ admin roadmap page, so it keeps the shared five-section format.
 - Migrate-on-merge workflows for the app and identity databases
 
 ## In progress
+- Operator tasks (`/admin/tasks`): the urgency badges filter the list, and BAM can leave notes and ask Claude questions on a task; the session-start sync prints them and `scripts/task-notes.mjs` answers them (branch `feat/admin-tasks-filters-and-notes`, migration 0012)
 - DORA metrics page (`/admin/dora`): deploy frequency, lead time (authoring and merge wait), change fail rate, recovery time, rework rate and credits per change, per app and ecosystem-wide over 30 and 90 days, plus the hourly failed-deploy alarm email (branch `feat/dora-metrics`, task 159)
 
 ## Next
