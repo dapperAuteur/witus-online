@@ -94,10 +94,10 @@ export default function TermsPage() {
           <p>
             Questions about these terms can be directed to{" "}
             <a
-              href="mailto:admin@centenarianos.com"
+              href="mailto:support@witus.online"
               className="text-slate-300 hover:text-white transition-colors"
             >
-              admin@CentenarianOS.com
+              support@witus.online
             </a>
             .
           </p>
