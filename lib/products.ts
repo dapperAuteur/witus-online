@@ -404,12 +404,14 @@ export const products: Product[] = [
     name: "RideWitUS",
     tagline: "Community transport, built on the Monon",
     description:
-      "Rideshare and community transport for the WitUS ecosystem — driver and rider tools with the Monon-Chalk brand identity.",
+      "A bike-shop curriculum in podcast form: four seasons and 32 episodes on bicycle mechanics, with the podcast feed and episode pages. Signed in, it is also the ecosystem's mobility app, in a private trial, for trips, flights, lodging, vehicles and their costs. Repo: ai-builds/gemini/ride-wit-us.",
     href: "https://ride.witus.online",
     accent: "lime",
     status: "beta",
     external: true,
-    signInHref: "https://ride.witus.online/login",
+    // /signin is the app's only sign-in page (app/signin in ride-wit-us); /login answered 404 on
+    // 2026-12-14 while /signin answered 200.
+    signInHref: "https://ride.witus.online/signin",
     // Real standalone product; was missing from this registry while present in
     // lib/identity/clients.ts. Added 2026-07-04 during registry reconciliation.
     oidcSlug: "ride",
