@@ -29,7 +29,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-dir="plans/reports/status"
+dir="$(node scripts/status-report/io.mjs dir)"
 node scripts/status-report/io.mjs payload --stamp "$stamp" --legs "$legs"
 payload="$dir/$stamp-payload.json"
 if [[ "$dry" == 1 ]]; then

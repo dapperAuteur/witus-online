@@ -248,6 +248,8 @@ test("report check: a good report passes and every fact id is known", () => {
     "- Set the three report variables (task 175). [t-witus-online-175]",
     "## 4. Bottlenecks",
     "- witus-agent-evals production failed. [d-witus-agent-evals]",
+    "- A long item that wraps onto a second line",
+    "  and cites at the end. [d-witus-agent-evals]",
     "## 7. Costs",
     "- Today 12.40 credits.",
   ].join("\n");
@@ -272,7 +274,7 @@ test("report check: order, names, empty sections, dashes, addresses and uncited 
   const r = checkReport({ report, summary: "no title", facts: FACTS });
   const all = r.errors.join("\n");
   assert.equal(r.ok, false);
-  assert.match(all, /line 3: section 4 lines must cite/);
+  assert.match(all, /line 3: section 4 items must cite/);
   assert.match(all, /\[d-nope\] is not in the facts file/);
   assert.match(all, /section 2 comes after section 4/);
   assert.match(all, /em or en dash/);

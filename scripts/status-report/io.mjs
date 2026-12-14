@@ -13,6 +13,7 @@
  *   node scripts/status-report/io.mjs skip    --stamp <stamp> --reason "<text>"
  *                                                               an empty delta: one log line, no send
  *   node scripts/status-report/io.mjs due-slot                  prints the slot to run now, or nothing
+ *   node scripts/status-report/io.mjs dir                       prints the report folder (absolute)
  *
  * Files, all in plans/reports/status/ of the witus checkout (gitignored): <stamp>.md (the report),
  * <stamp>-summary.md (the phone-length email), <stamp>.pdf and <stamp>.epub (rendered by the library
@@ -71,10 +72,16 @@ const withSession = (s) => {
   if (sid && !(s.reportSessions ?? []).includes(sid)) s.reportSessions = [...(s.reportSessions ?? []), sid].slice(-500);
   return s;
 };
+/** The slot a stamp ("YYYY-MM-DD-HHmm") belongs to; "manual" for anything else (a sample, a resend label). */
+const slotOfStamp = (stamp) => {
+  const m = /^(\d{4}-\d{2}-\d{2})-(\d{2})(\d{2})/.exec(stamp);
+  if (!m) return "manual";
+  const d = new Date(`${m[1]}T${m[2]}:${m[3]}:00${tzOffset(m[1])}`);
+  return Number.isNaN(d.getTime()) ? "manual" : slotOf(d);
+};
 const markSlot = (s, stamp, outcome) => {
   const day = stamp.slice(0, 10);
-  const hhmm = stamp.slice(11, 13);
-  const slot = slotOf(new Date(`${day}T${hhmm}:00:00${tzOffset(day)}`));
+  const slot = slotOfStamp(stamp);
   if (slot !== "manual") s.slots = { ...(s.slots ?? {}), [`${day} ${slot}`]: outcome };
   // Keep the slot map short: the last 30 days.
   const cutoff = localDate(Date.now() - 30 * 86_400_000);
@@ -132,7 +139,7 @@ switch (cmd) {
     const legs = (flag("--legs") ?? "email,kindle").split(",").map((s) => s.trim()).filter(Boolean);
     const body = {
       stamp,
-      slot: slotOf(new Date(`${stamp.slice(0, 10)}T${stamp.slice(11, 13)}:${stamp.slice(13, 15)}:00${tzOffset(stamp.slice(0, 10))}`)),
+      slot: slotOfStamp(stamp),
       subject,
       summaryHtml: marked.parse(summary, { async: false }),
       summaryText: summary,
@@ -215,6 +222,12 @@ switch (cmd) {
     break;
   }
 
+  case "dir": {
+    // send.sh asks where the report files live, so both use the same folder.
+    console.log(DIR);
+    break;
+  }
+
   case "sections": {
     console.log(REPORT_SECTIONS.map((s, i) => `${i + 1}. ${s}`).join("\n"));
     console.log(`summary: at most ${SUMMARY_MAX_CHARS} characters`);
@@ -222,6 +235,6 @@ switch (cmd) {
   }
 
   default:
-    console.error("Usage: node scripts/status-report/io.mjs check|payload|header|record|skip|due-slot|sections ...");
+    console.error("Usage: node scripts/status-report/io.mjs check|payload|header|record|skip|due-slot|dir|sections ...");
     process.exit(2);
 }

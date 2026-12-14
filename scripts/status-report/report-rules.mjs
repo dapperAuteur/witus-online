@@ -65,12 +65,19 @@ export function checkReport({ report, summary, facts }) {
   let citations = 0;
   /** @type {Record<number, number>} */
   const filled = {};
+  /** @type {{ line: number, section: number, cited: boolean } | null} */
+  let item = null;
+  const closeItem = () => {
+    if (item && !item.cited) errors.push(`line ${item.line}: section ${item.section} items must cite a fact id, like [d-witus-online]`);
+    item = null;
+  };
   lines.forEach((line, i) => {
     const n = i + 1;
     if (DASHES.test(line)) errors.push(`line ${n}: an em or en dash (use a comma, colon or parentheses)`);
     if (EMAIL.test(line)) errors.push(`line ${n}: an email address (reports never carry one)`);
     const h = /^##\s+(\d+)\.\s+(.+?)\s*$/.exec(line);
     if (h) {
+      closeItem();
       const num = Number(h[1]);
       const name = REPORT_SECTIONS[num - 1];
       if (!name) errors.push(`line ${n}: there is no section ${num}`);
@@ -87,11 +94,21 @@ export function checkReport({ report, summary, facts }) {
     citations += cites.length;
     for (const id of cites) if (!ids.has(id)) (CITED_SECTIONS.includes(current) ? errors : warnings).push(`line ${n}: [${id}] is not in the facts file`);
     if (CITED_SECTIONS.includes(current)) {
+      // One item = a list entry or paragraph with its wrapped lines; each item must cite once.
       const t = line.trim();
       const content = t !== "" && !/^#{3,}\s/.test(t) && !/^\|?\s*:?-{2,}/.test(t) && !/^\|\s*(#|item|what)\b/i.test(t);
-      if (content && cites.length === 0) errors.push(`line ${n}: section ${current} lines must cite a fact id, like [d-witus-online]`);
-    }
+      const startsItem = /^(?:[-*+]|\d+[.)])\s/.test(t) || t.startsWith("|") || !item;
+      if (!content) closeItem();
+      else {
+        if (startsItem) {
+          closeItem();
+          item = { line: n, section: current, cited: false };
+        }
+        if (cites.length) item.cited = true;
+      }
+    } else closeItem();
   });
+  closeItem();
   if (sections.length === 0) errors.push("the report has no sections");
   for (const [num, n] of Object.entries(filled)) if (n === 0) errors.push(`section ${num} is empty; omit an empty section`);
 
