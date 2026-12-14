@@ -399,3 +399,39 @@ export const doraAlarms = pgTable(
   },
   (t) => [primaryKey({ columns: [t.app, t.sha, t.kind] }), index("dora_alarms_unresolved_idx").on(t.resolvedAt)]
 );
+
+// ---------------------------------------------------------------------------
+// Status reports (plan 44, /admin/reports). Three times a day a headless Claude Code session on
+// BAM's Mac writes a report from computed facts (scripts/status-report/facts.mjs), renders a PDF and
+// an EPUB, and POSTs them to /api/reports/status. That route mails the summary with the PDF to
+// REPORTS_TO and the EPUB to REPORTS_KINDLE_TO, and writes one row here per send. The addresses live
+// only in Vercel env, never in this table. The PDF and EPUB are NOT stored (they stay on the laptop
+// in plans/reports/status/, and a resend posts them again); only their names and sizes are kept.
+// ---------------------------------------------------------------------------
+export const statusReports = pgTable(
+  "status_reports",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** The laptop's report stamp, "YYYY-MM-DD-HHmm" America/Indianapolis. A resend reuses it. */
+    stamp: text("stamp").notNull(),
+    /** "07:00", "13:00", "19:00" or "manual". */
+    slot: text("slot").notNull(),
+    subject: text("subject").notNull(),
+    /** The phone-length summary as sent (HTML and plain text). */
+    summaryHtml: text("summary_html").notNull(),
+    summaryText: text("summary_text").notNull(),
+    pdfName: text("pdf_name"),
+    pdfBytes: integer("pdf_bytes"),
+    epubName: text("epub_name"),
+    epubBytes: integer("epub_bytes"),
+    /** True when Mailgun accepted the summary email (with the PDF). */
+    emailSent: boolean("email_sent").notNull().default(false),
+    /** Mailgun message id, or the error (no addresses, no secrets). */
+    emailDetail: text("email_detail"),
+    /** True when Mailgun accepted the Kindle email (with the EPUB). */
+    kindleSent: boolean("kindle_sent").notNull().default(false),
+    kindleDetail: text("kindle_detail"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("status_reports_created_idx").on(t.createdAt), index("status_reports_stamp_idx").on(t.stamp)]
+);

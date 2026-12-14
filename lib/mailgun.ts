@@ -9,6 +9,20 @@ export interface SendArgs {
   headers?: Record<string, string>;
   /** Optional reply-to override (e.g. educator's email). */
   replyTo?: string;
+  /** Optional HTML body; `text` is still sent as the plain-text part. */
+  html?: string;
+  /**
+   * Optional files. With any attachment the request is sent as multipart/form-data (Mailgun's
+   * `attachment` field, one per file); without, it stays url-encoded as before. Mailgun's limit is
+   * 25 MB per message.
+   */
+  attachments?: MailAttachment[];
+}
+
+export interface MailAttachment {
+  filename: string;
+  data: Uint8Array;
+  contentType: string;
 }
 
 export interface SendResult {
@@ -39,31 +53,51 @@ export async function sendMail(args: SendArgs): Promise<SendResult> {
       replyTo: args.replyTo,
       headers: args.headers,
       text: args.text,
+      html: args.html ? `(${args.html.length} characters of HTML)` : undefined,
+      attachments: args.attachments?.map((a) => `${a.filename} (${a.data.byteLength} bytes)`),
     });
     return { ok: true, detail: "dev-log" };
   }
 
-  const body = new URLSearchParams();
-  body.set("from", args.from);
-  body.set("to", args.to);
-  body.set("subject", args.subject);
-  body.set("text", args.text);
-  if (args.replyTo) body.set("h:Reply-To", args.replyTo);
+  const fields: [string, string][] = [
+    ["from", args.from],
+    ["to", args.to],
+    ["subject", args.subject],
+    ["text", args.text],
+  ];
+  if (args.html) fields.push(["html", args.html]);
+  if (args.replyTo) fields.push(["h:Reply-To", args.replyTo]);
   if (args.headers) {
     for (const [key, value] of Object.entries(args.headers)) {
-      body.set(`h:${key}`, value);
+      fields.push([`h:${key}`, value]);
     }
   }
 
   const auth = Buffer.from(`api:${apiKey}`).toString("base64");
+  const headers: Record<string, string> = { Authorization: `Basic ${auth}` };
+  let body: URLSearchParams | FormData;
+  if (args.attachments?.length) {
+    // multipart/form-data: fetch sets the Content-Type with its boundary itself.
+    const form = new FormData();
+    for (const [key, value] of fields) form.append(key, value);
+    for (const a of args.attachments) {
+      // Copy into a fresh ArrayBuffer so the Blob never shares a pooled Buffer's memory.
+      const bytes = new Uint8Array(a.data.byteLength);
+      bytes.set(a.data);
+      form.append("attachment", new Blob([bytes.buffer], { type: a.contentType }), a.filename);
+    }
+    body = form;
+  } else {
+    const params = new URLSearchParams();
+    for (const [key, value] of fields) params.set(key, value);
+    body = params;
+    headers["Content-Type"] = "application/x-www-form-urlencoded";
+  }
 
   try {
     const res = await fetch(`https://api.mailgun.net/v3/${domain}/messages`, {
       method: "POST",
-      headers: {
-        Authorization: `Basic ${auth}`,
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
+      headers,
       body,
       cache: "no-store",
     });
