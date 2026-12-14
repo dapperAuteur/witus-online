@@ -162,9 +162,12 @@ test("job table: columns by header, statuses checked, a comparable state per row
     "| Thread AI | AI Builder Advocate | A27 | 2026-12-08 | interview | Follow up | 2026-12-15 | notes.md |",
     "| ClickHouse | DevRel Engineer | A28 | | not sent | Apply | | |",
     "| Example Co | Role | B99 | | maybe | | | |",
+    "| Atlassian | Senior Solutions Engineer \\| DX | A51 | | not sent | apply | | |",
   ].join("\n");
   const rows = parseJobTable(md);
-  assert.equal(rows.length, 3);
+  assert.equal(rows.length, 4);
+  assert.equal(rows[3].role, "Senior Solutions Engineer | DX");
+  assert.equal(rows[3].packet, "A51");
   assert.equal(rows[0].packet, "A27");
   assert.equal(rows[0].status, "interview");
   assert.equal(rows[0].nextDate, "2026-12-15");

@@ -148,13 +148,14 @@ export function expandNumbers(cell) {
   return out;
 }
 
+/** Table cells; an escaped pipe (`\\|`) stays inside its cell ("Senior Solutions Engineer \\| DX"). */
 function cells(line) {
   return line
     .trim()
     .replace(/^\|/, "")
-    .replace(/\|$/, "")
-    .split("|")
-    .map((c) => c.trim());
+    .replace(/(?<!\\)\|$/, "")
+    .split(/(?<!\\)\|/)
+    .map((c) => c.replace(/\\\|/g, "|").trim());
 }
 
 const SEP = /^\|?\s*:?-{2,}/;
