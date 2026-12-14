@@ -15,7 +15,7 @@ import {
   splitRow,
   taskPriority,
 } from "../../lib/operator-tasks/core.mjs";
-import { collectRepo } from "./user-tasks-collect.mjs";
+import { collectRepo, indexStatusForFile } from "./user-tasks-collect.mjs";
 
 test("splitRow keeps pipes inside inline code and escaped pipes", () => {
   assert.deepEqual(splitRow("| 1 | run `a | b` | x \\| y |"), ["1", "run `a | b`", "x | y"]);
@@ -205,6 +205,21 @@ test("collectRepo: open rows, closed rows, unindexed files, withheld bodies", ()
   } finally {
     rmSync(repo, { recursive: true, force: true });
   }
+});
+
+test("indexStatusForFile reads the row that links to the file, not one that mentions it", () => {
+  const idx = [
+    "| # | Title | Scope | Blocks | Status |",
+    "|---|---|---|---|---|",
+    "| 02 | [Turnstile setup](./completed/02-turnstile.md) | `[witus]` | Forms | Done 2026-11-10 |",
+    "| 159 | [DORA page](./159-dora.md) | `[witus]` | see 02-bam-checklist.md item 4 | Done 2026-12-01 |",
+    "| 02 | [BAM's checklist](./02-bam-checklist.md) | `[witus]` | Nothing | Reference page, not a task |",
+  ].join("\n");
+  assert.equal(indexStatusForFile(idx, "02-bam-checklist.md"), "Reference page, not a task");
+  assert.equal(indexStatusForFile(idx, "159-dora.md"), "Done 2026-12-01");
+  // A row that links into completed/ is not the root file's row.
+  assert.equal(indexStatusForFile(idx, "02-turnstile.md"), null);
+  assert.equal(indexStatusForFile(idx, "99-missing.md"), null);
 });
 
 test("collectRepo skips a repo that is missing or has no queue", () => {

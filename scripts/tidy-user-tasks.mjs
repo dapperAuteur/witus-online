@@ -13,7 +13,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { collectRepo } from "./lib/user-tasks-collect.mjs";
+import { collectRepo, indexStatusForFile } from "./lib/user-tasks-collect.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const WRITE = process.argv.includes("--write");
@@ -30,8 +30,7 @@ for (const path of [repos.source, ...repos.targets]) {
   console.log(`${basename(path)}: ${c.doneInRoot.length}`);
   for (const file of c.doneInRoot) {
     // "Reference" rows are runbooks that other tasks link to by path: closed, but left in place.
-    const row = idx?.split("\n").find((l) => l.startsWith("|") && l.includes(file));
-    const status = row ? row.split("|").slice(-2, -1)[0] ?? "" : "";
+    const status = idx ? (indexStatusForFile(idx, file) ?? "") : "";
     if (/^[^\p{L}]*reference\b/iu.test(status.replace(/[*_`~]/g, "").trim())) {
       console.log(`  ${file}  (reference, left in place)`);
       continue;
