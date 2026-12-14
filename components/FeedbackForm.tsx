@@ -5,6 +5,7 @@ import { useFormStatus } from "react-dom";
 import TurnstileWidget from "@/components/TurnstileWidget";
 import { feedbackAction } from "@/app/educators/feedback/actions";
 import type { FormState } from "@/app/educators/actions";
+import { INBOX_EMAIL_MAX, INBOX_NAME_MAX } from "@/lib/inbox-contract.mjs";
 import { PACKETS } from "@/lib/packets";
 
 const SUBJECTS = ["Geography", "Social Studies", "Economics", "ELA", "Other"];
@@ -219,11 +220,11 @@ export default function FeedbackForm({
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <label className="flex flex-col gap-2">
           <span className={labelClass}>Name (optional)</span>
-          <input className={inputClass} type="text" name="name" autoComplete="name" />
+          <input className={inputClass} type="text" name="name" maxLength={INBOX_NAME_MAX} autoComplete="name" />
         </label>
         <label className="flex flex-col gap-2">
           <span className={labelClass}>Email (optional)</span>
-          <input className={inputClass} type="email" name="email" autoComplete="email" />
+          <input className={inputClass} type="email" name="email" maxLength={INBOX_EMAIL_MAX} autoComplete="email" />
           <span className={hintClass}>
             Leave blank if you do not want follow-up. Your feedback still
             reaches BAM either way.
