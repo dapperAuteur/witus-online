@@ -33,6 +33,8 @@ import {
   replyToken,
   replyTokenMatches,
   REPORTS_FROM_DEFAULT,
+  REPORTS_REPLY_TO_DEFAULT,
+  reportsReplyBase,
   summaryMessage,
 } from "../../lib/reports/status-core.mjs";
 
@@ -380,8 +382,20 @@ const REPORT_ENV = {
 };
 const REPORT = { stamp: "2026-12-14-0700", subject: "WitUS status, Monday 2026-12-14, 07:00", summaryText: "# WitUS status\n\nAll green.\n", summaryHtml: "<h1>WitUS status</h1>\n<p>All green.</p>\n" };
 
-test("summary email: without REPORTS_REPLY_TO, exactly the message from before (no Reply-To, no line)", () => {
-  assert.deepEqual(summaryMessage(REPORT_ENV, REPORT), {
+test("summary email: REPORTS_REPLY_TO unset or blank uses the built-in reply address", () => {
+  const token = replyToken(REPORT_ENV.REPORTS_SECRET, "2026-12-14-0700");
+  assert.equal(REPORTS_REPLY_TO_DEFAULT, "reports-reply@mg.witus.online");
+  for (const env of [REPORT_ENV, { ...REPORT_ENV, REPORTS_REPLY_TO: "  " }]) {
+    const m = summaryMessage(env, REPORT);
+    assert.equal(m.replyTo, `reports-reply+2026-12-14-0700.${token}@mg.witus.online`);
+    assert.equal(m.text, `# WitUS status\n\nAll green.\n\n${REPLY_LINE}\n`);
+  }
+  assert.equal(reportsReplyBase(REPORT_ENV), REPORTS_REPLY_TO_DEFAULT);
+});
+
+test('summary email: REPORTS_REPLY_TO="off", exactly the message from before (no Reply-To, no line)', () => {
+  for (const off of ["off", " OFF "]) assert.equal(reportsReplyBase({ ...REPORT_ENV, REPORTS_REPLY_TO: off }), null);
+  assert.deepEqual(summaryMessage({ ...REPORT_ENV, REPORTS_REPLY_TO: "off" }, REPORT), {
     to: "reports@example.test",
     from: REPORTS_FROM_DEFAULT,
     subject: REPORT.subject,
@@ -390,7 +404,6 @@ test("summary email: without REPORTS_REPLY_TO, exactly the message from before (
     domain: "mg.example.test",
     headers: { "X-Witus-Report": "status" },
   });
-  assert.equal("replyTo" in summaryMessage({ ...REPORT_ENV, REPORTS_REPLY_TO: "  " }, REPORT), false);
 });
 
 test("summary email: with REPORTS_REPLY_TO, this report's own Reply-To and one last line in both bodies", () => {
@@ -408,6 +421,7 @@ test("summary email: with REPORTS_REPLY_TO, this report's own Reply-To and one l
 test("env: REPORTS_REPLY_TO is optional, but when set it must be one plain address", () => {
   assert.equal(checkReportsEnv(REPORT_ENV), null);
   assert.equal(checkReportsEnv({ ...REPORT_ENV, REPORTS_REPLY_TO: "reports-reply@mg.example.test" }), null);
+  assert.equal(checkReportsEnv({ ...REPORT_ENV, REPORTS_REPLY_TO: "off" }), null);
   const bad = checkReportsEnv({ ...REPORT_ENV, REPORTS_REPLY_TO: "a@example.test, b@example.test" });
   assert.equal(bad?.status, 503);
   assert.equal(bad.code, "reports_reply_to_invalid");

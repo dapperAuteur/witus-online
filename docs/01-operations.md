@@ -413,7 +413,7 @@ On Vercel (production), never in the repo:
 | `MAILGUN_API_KEY`, `MAILGUN_DOMAIN` | Yes (already set) | The existing Mailgun sender (`lib/mailgun.ts`) |
 | `REPORTS_FROM` | No | Overrides the sender. Default `noreply@mg.witus.online`, the address BAM approved on his Amazon account for Send to Kindle (task 177); Amazon drops mail from any other sender, so change it only after approving the new one there |
 | `REPORTS_MAILGUN_DOMAIN` | No | The Mailgun domain to send through, when `MAILGUN_DOMAIN` is not one that can send as the sender above |
-| `REPORTS_REPLY_TO` | No | One plain address, `reports-reply@mg.witus.online` (no `+`, at most 30 characters before the `@`): the base of each summary email's own Reply-To, `reports-reply+<stamp>.<token>@mg.witus.online`. Unset, the email has no Reply-To and no reply line ("Replies by email" below) |
+| `REPORTS_REPLY_TO` | No | One plain address, `reports-reply@mg.witus.online` (no `+`, at most 30 characters before the `@`): the base of each summary email's own Reply-To, `reports-reply+<stamp>.<token>@mg.witus.online`. Unset, the built-in default `reports-reply@mg.witus.online` is used (2026-12-14), so nothing needs setting; `off` sends the email with no Reply-To and no reply line ("Replies by email" below) |
 | `MAILGUN_WEBHOOK_SIGNING_KEY` | For replies | Mailgun's HTTP webhook signing key; `/api/reports/reply` checks every forwarded reply with it. `/api/reports/reply` also needs `REPORTS_SECRET` (the reply token's key) and `REPORTS_TO` (the one sender allowed) |
 
 Set them once, in one terminal, without pasting a value (the addresses are typed at a hidden prompt;
@@ -550,14 +550,15 @@ no task row.
 
 How a reply travels:
 
-1. With `REPORTS_REPLY_TO` set, each summary email carries its own Reply-To,
+1. Each summary email carries its own Reply-To (on `REPORTS_REPLY_TO`, or the built-in
+   `reports-reply@mg.witus.online` when it is unset),
    `reports-reply+<stamp>.<token>@mg.witus.online` (for example
    `reports-reply+2026-12-14-0700.<16 hex characters>@mg.witus.online`), and ends with the line
    "Reply to this email: your reply reaches the next Claude session." The token is the first 16 hex
    characters of HMAC-SHA256 of `report-reply:<stamp>` keyed with `REPORTS_SECRET`, so only the
    server (and the laptop, which holds the same secret) can make one. A resend of a report carries
-   the same address. Unset, the email is exactly what it was before. The Kindle message never gets a
-   Reply-To.
+   the same address. With `REPORTS_REPLY_TO=off`, the email is exactly what it was before replies
+   existed. The Kindle message never gets a Reply-To.
 2. A Mailgun receiving route forwards every message for `reports-reply+...@mg.witus.online` to
    `POST https://www.witus.online/api/reports/reply` as form data.
 3. The route (checks in `lib/reports/reply-core.mjs`) lets a message in only past three gates, in
@@ -612,7 +613,8 @@ Set it up once:
    ending in `json` or `mime`. Receiving needs the MX records of `mg.witus.online` to point at
    Mailgun; on 2026-12-14 `dig +short MX mg.witus.online` answered `mxa.mailgun.org` and
    `mxb.mailgun.org`.
-2. **The two new variables**, in one terminal (zsh or bash). `REPORTS_SECRET` and `REPORTS_TO` are
+2. **The signing key** (`REPORTS_REPLY_TO` is not needed: since 2026-12-14 the reply address is
+   built in, and the variable only overrides it), in one terminal (zsh or bash). `REPORTS_SECRET` and `REPORTS_TO` are
    already set for the sender. The signing key is in Mailgun under Send, Sending, Webhooks, "HTTP
    webhook signing key" (Mailgun's own documentation lists the same key under Settings, API
    Security). It is account-wide, and it is neither the API key nor a domain's sending key. It goes
@@ -621,8 +623,7 @@ Set it up once:
    ```sh
    cd /Users/bam/Code_NOiCloud/ai-builds/gemini/witus
    printf 'Signing key: '; read -rs k; echo; printf %s "$k" | vercel env add MAILGUN_WEBHOOK_SIGNING_KEY --environment production --type secret; unset k
-   printf %s reports-reply@mg.witus.online | vercel env add REPORTS_REPLY_TO --environment production --type config
-   vercel env ls production | grep -E 'MAILGUN_WEBHOOK_SIGNING_KEY|REPORTS_REPLY_TO|REPORTS_SECRET|REPORTS_TO'
+   vercel env ls production | grep -E 'MAILGUN_WEBHOOK_SIGNING_KEY|REPORTS_SECRET|REPORTS_TO'
    vercel redeploy www.witus.online --environment production
    ```
 
@@ -640,7 +641,7 @@ Set it up once:
    `[reports-reply]` line per forward saying which gate stopped it (table above). No line at all
    means Mailgun did not forward it: check the route's expression against the reply's recipient.
 
-A reply to a report sent before `REPORTS_REPLY_TO` was set goes to the no-reply sender address,
+A reply to a report sent before replies were switched on goes to the no-reply sender address,
 `noreply@mg.witus.online`, which the route does not match, so it never arrives. Writing to the bare
 `reports-reply@mg.witus.online` does not work either: the route's expression needs the `+` part, and
 without a token `/api/reports/reply` would store nothing anyway (`bad_token`). To answer an older
