@@ -348,7 +348,9 @@ async function readRepo(t) {
   if (runs.ok) {
     for (const r of runs.data.workflow_runs ?? []) {
       if (Date.parse(r.created_at) <= SINCE) continue;
-      workflowFailures.push({ id: `w-${idPart(t.app)}-${r.id}`, app: t.app, repo: t.repo, workflow: r.name, branch: r.head_branch, event: r.event, at: r.created_at, url: r.html_url, onMain: r.head_branch === "main" });
+      // Dependabot's own update jobs run as event "dynamic"; they are counted apart, not listed.
+      const bot = r.event === "dynamic" || /dependabot/i.test(`${r.actor?.login ?? ""} ${r.head_branch ?? ""}`);
+      workflowFailures.push({ id: `w-${idPart(t.app)}-${r.id}`, app: t.app, repo: t.repo, workflow: scrub(r.name), branch: r.head_branch, event: r.event, at: r.created_at, url: r.html_url, onMain: r.head_branch === "main", bot });
     }
   } else if (runs.status !== 404) errors.push(`${t.repo}: workflow runs not read (${runs.message})`);
   const wf = await ghGet(`/repos/${t.repo}/actions/workflows?per_page=50`);
@@ -724,7 +726,7 @@ const delta = deltaOf({
   branchesPushed: branches.filter((b) => b.pushedSince && !b.bot).length,
   branchesGone: branchesGone.length,
   deployChanges: deploys.filter((d) => d.changed).length,
-  workflowFailures: workflowFailures.length,
+  workflowFailures: workflowFailures.filter((w) => !w.bot).length,
   helperRuns: helpers.length,
   periodCredits: costs.period?.credits ?? 0,
   blogPublished: blog.publishedSince?.length ?? 0,
@@ -837,7 +839,9 @@ function digest(f) {
   p();
   p("## 4. Bottlenecks");
   for (const d of f.deploys.filter((d) => d.state !== "live" && d.state !== "none")) p(`- ${d.id}: ${d.repo} production ${d.state} (latest ${d.latest?.sha ?? "?"} ${d.latest?.state ?? "?"}, main ${d.mainSha ?? "?"}); checks: ${d.checks.join(", ") || "none found"}`);
-  for (const w of f.workflowFailures) p(`- ${w.id}: ${w.repo} "${w.workflow}" failed on ${w.branch} at ${local(w.at)}`);
+  for (const w of f.workflowFailures.filter((w) => !w.bot)) p(`- ${w.id}: ${w.repo} "${w.workflow}" failed on ${w.branch} at ${local(w.at)}`);
+  const botRuns = f.workflowFailures.filter((w) => w.bot);
+  if (botRuns.length) p(`- Dependabot update jobs failed: ${botRuns.length} (${[...new Set(botRuns.map((w) => w.app))].join(", ")}); ids in the JSON`);
   p(`- Tasks open more than 14 days: ${f.tasks.openOver14Days} (ages in the JSON, tasks.open[].ageDays)`);
   p(`- Bugs open: ${f.bugs.open.length}${f.bugs.open.length ? ` (oldest: ${[...f.bugs.open].sort((a, b) => (b.ageDays ?? 0) - (a.ageDays ?? 0)).slice(0, 3).map((b) => `${b.id} ${b.ageDays}d`).join(", ")})` : ""}`);
   const stale = f.branches.ahead.filter((b) => !b.bot && (b.ageDays ?? 0) > 14).length;
@@ -894,7 +898,9 @@ function digest(f) {
   if (!f.bugs.newSince.length && !f.bugs.closedSince.length) p(`- none new or closed; ${f.bugs.open.length} open`);
   p();
   p("## Other flags and errors");
-  for (const fl of f.flags.filter((x) => !/helper|coordinating|report/.test(x.kind))) p(`- ${fl.id}: ${fl.level}: ${fl.kind} ${fl.target}${fl.lines ? ` (${fl.lines} lines)` : ""}`);
+  const noTest = f.flags.filter((x) => x.kind === "merge without testing summary");
+  if (noTest.length) p(`- merge tasks whose file names no check (tsc, lint, tests, build, e2e): ${noTest.length}: ${noTest.map((x) => x.target).join(", ")}`);
+  for (const fl of f.flags.filter((x) => !/helper|coordinating|report|merge without/.test(x.kind))) p(`- ${fl.id}: ${fl.level}: ${fl.kind} ${fl.target}${fl.lines ? ` (${fl.lines} lines)` : ""}${fl.question ? `: ${fl.question}` : ""}`);
   for (const e of f.errors) p(`- error: ${e}`);
   return `${L.join("\n")}\n`;
 }

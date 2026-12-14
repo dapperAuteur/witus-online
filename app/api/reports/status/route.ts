@@ -60,7 +60,7 @@ export async function POST(req: Request) {
   if (!parsed.ok) return fail(parsed.status, parsed.code, parsed.error);
   const r = parsed.value;
   const slot = r.slot === "manual" ? slotFor(new Date()) : r.slot;
-  // Both messages come from the sender BAM approved on his Kindle account (task 174).
+  // Both messages come from the sender BAM approved on his Kindle account (task 177).
   const from = reportsFrom(env);
   const domain = reportsMailDomain(env);
 

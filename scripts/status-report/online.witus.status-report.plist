@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Status reports (plan 44): runs scripts/status-report/run.sh at 07:00, 13:00 and 19:00 local time.
+  This Mac's time zone is America/Indiana/Indianapolis (checked 2026-12-13), so local time is the
+  plan's time. run.sh checks the slot in America/Indianapolis itself, so a run at any other hour
+  (a late wake, another time zone) sends only when the slot is still due.
+  launchd runs a missed calendar job once when the Mac wakes. Installed by install.sh, which fills in
+  __PATH__ (where node, claude and gh live on this Mac) and __WITUS__ (the witus checkout).
+  Never edit the copy in ~/Library/LaunchAgents/; edit this file and run install.sh again.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>online.witus.status-report</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>__WITUS__/scripts/status-report/run.sh</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>__WITUS__</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>__PATH__</string>
+    <key>STATUS_REPORT_WITUS</key>
+    <string>__WITUS__</string>
+  </dict>
+  <key>StartCalendarInterval</key>
+  <array>
+    <dict><key>Hour</key><integer>7</integer><key>Minute</key><integer>0</integer></dict>
+    <dict><key>Hour</key><integer>13</integer><key>Minute</key><integer>0</integer></dict>
+    <dict><key>Hour</key><integer>19</integer><key>Minute</key><integer>0</integer></dict>
+  </array>
+  <key>RunAtLoad</key>
+  <false/>
+  <key>StandardOutPath</key>
+  <string>__WITUS__/plans/reports/status/logs/launchd.out</string>
+  <key>StandardErrorPath</key>
+  <string>__WITUS__/plans/reports/status/logs/launchd.err</string>
+  <key>ProcessType</key>
+  <string>Background</string>
+</dict>
+</plist>

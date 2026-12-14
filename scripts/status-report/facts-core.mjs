@@ -65,7 +65,7 @@ export function diffIds(prev, cur) {
 // ── Traceability (plan 44 section 1.6: scope creep is anything not traceable to a task or plan) ──
 
 const TRACE_PATTERNS = [
-  // "task 175", "tasks 174 to 176", "Task #12", "witus task 159", "Learn task 422"
+  // "task 175", "tasks 175 to 177", "Task #12", "witus task 159", "Learn task 422"
   /\btasks?[\s#-]*(\d{1,4})\b/gi,
   // "plan 44", "plans 101", "plan 39 section 12"
   /\bplans?[\s#-]*(\d{1,4})\b/gi,
