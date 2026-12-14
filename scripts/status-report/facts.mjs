@@ -133,7 +133,14 @@ const changed = (p) => {
   }
 };
 /** Text copied into the facts never carries an email address (the report is mailed and stored). */
-const scrub = (v) => (typeof v === "string" ? v.replace(/[^\s@<>"'(),;:\[\]]+@[^\s@<>"'(),;:\[\]]+\.[a-z]{2,}/gi, "<address>") : v);
+/** Em and en dashes become a comma or a hyphen, so the report the model writes from these never has one. */
+const scrub = (v) =>
+  typeof v === "string"
+    ? v
+        .replace(/[^\s@<>"'(),;:\[\]]+@[^\s@<>"'(),;:\[\]]+\.[a-z]{2,}/gi, "<address>")
+        .replace(/\s+[\u2013\u2014]\s+/g, ", ")
+        .replace(/[\u2013\u2014]/g, "-")
+    : v;
 const iso = (ms) => (ms == null ? null : new Date(ms).toISOString());
 const listDir = (dir, filesOnly = true) => {
   try {
@@ -197,7 +204,7 @@ for (const path of repoPaths) {
       const when = changed(join(dir, "completed", f));
       if (when && when > SINCE) {
         const n = /^(\d+)/.exec(f)?.[1];
-        closedTasks.push({ id: `t-${idPart(ident.app)}-${n ? Number(n) : idPart(f.replace(/\.\w+$/, ""))}`, app: ident.app, title: f.replace(/\.\w+$/, ""), file: `plans/user-tasks/completed/${f}`, via: "moved to completed/" });
+        closedTasks.push({ id: `t-${idPart(ident.app)}-${n ? Number(n) : idPart(f.replace(/\.\w+$/, ""))}`, app: ident.app, title: scrub(f.replace(/\.\w+$/, "")), file: `plans/user-tasks/completed/${f}`, via: "moved to completed/" });
       }
     }
   }
@@ -608,7 +615,7 @@ if (ledgerFile) {
     file: `plans/playbook/${ledgerFile}`,
     changedSince: (changed(join(PLAYBOOK, ledgerFile)) ?? 0) > SINCE,
     live: { id: "bl-live", count: L.live.length, newest: newestLive ? { num: newestLive.num, date: newestLive.date, title: newestLive.title } : null },
-    publishedSince: L.live.filter((r) => r.date > sinceDate).map((r) => ({ id: `bl-${r.num}`, ...r })),
+    publishedSince: L.live.filter((r) => r.date > sinceDate).map((r) => ({ id: `bl-${r.num}`, ...r, title: scrub(r.title) })),
     waiting: {
       id: "bl-waiting",
       count: L.waiting.length,
@@ -616,7 +623,7 @@ if (ledgerFile) {
       onCalendar: L.waiting.filter((w) => w.calendarDate).length,
       notReady: L.waiting.filter((w) => !/^ready/i.test(w.check)).length,
     },
-    rows: L.waiting.map((w) => ({ id: `bl-${w.num}`, num: w.num, title: scrub(w.title), app: w.app, task: w.task, check: w.check, gate: w.gate, calendarDate: w.calendarDate })),
+    rows: L.waiting.map((w) => ({ id: `bl-${w.num}`, num: w.num, title: scrub(w.title), app: w.app, task: w.task, check: scrub(w.check), gate: scrub(w.gate), calendarDate: w.calendarDate })),
     glance: L.glance,
   };
 }
@@ -655,7 +662,7 @@ for (const path of repoPaths) {
   const ident = identFor(path);
   const bdir = join(path, "plans/bugs");
   for (const f of listDir(bdir)) {
-    if (f.startsWith(".")) continue;
+    if (f.startsWith(".") || /^(00-|readme)/i.test(f)) continue; // an index or a README is not a bug
     const id = bugId(`g-${idPart(ident.app)}-${idPart(f.replace(/\.\w+$/, ""))}`);
     const b = birth(join(bdir, f));
     const item = { id, app: ident.app, file: `plans/bugs/${f}`, createdAt: iso(b), ageDays: b ? ageDays(b, NOW) : null };
@@ -675,7 +682,7 @@ for (const path of repoPaths) {
     continue;
   }
   const parsed = parseRoadmap(readFileSync(rpath, "utf8"));
-  const top = (key, n) => sectionItems(parsed, key).filter((i) => i.depth === 0).slice(0, n).map((i) => i.text.slice(0, 240));
+  const top = (key, n) => sectionItems(parsed, key).filter((i) => i.depth === 0).slice(0, n).map((i) => scrub(i.text.slice(0, 240)));
   const inProgress = top("inProgress", 8);
   const next = top("next", 5);
   roadmaps.push({
