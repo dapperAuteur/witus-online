@@ -266,7 +266,7 @@ test("report check: order, names, empty sections, dashes, addresses and uncited 
     "- a deploy failed",
     "- an unknown id [d-nope]",
     "## 2. Decisions for you",
-    "- pick one — now",
+    "- pick one \u2014 now",
     "## 5. Roadmap",
     "## 9. Jobs",
     "- write to someone@example.test",

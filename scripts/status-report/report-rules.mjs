@@ -23,7 +23,7 @@ export const CITED_SECTIONS = Object.freeze([4, 5, 6]);
 /** Phone length: the summary email warns above this and fails above twice this. */
 export const SUMMARY_MAX_CHARS = 2500;
 
-const DASHES = /[–—]/;
+const DASHES = /[\u2013\u2014]/;
 const EMAIL = /[^\s@<>"'(),;:[\]]+@[^\s@<>"'(),;:[\]]+\.[a-z]{2,}/i;
 const CITE = /\[((?:t|k|b|d|w|c|h|rr|bl|j|g|r|x|f)-[^\]\s]+)\]/g;
 
