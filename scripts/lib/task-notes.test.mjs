@@ -16,6 +16,9 @@ import {
   noteTaskPath,
   NOTE_MAX,
   NOTES_HINT,
+  reportOfKey,
+  reportReplyKey,
+  reportReplyPath,
   resolveIdPrefix,
   secretRefusal,
   validateNote,
@@ -237,4 +240,47 @@ test("formatNotesReport: replies, seen times, the empty line, and control charac
   );
   assert.equal(formatNotesReport([]), "No unread notes or questions.");
   assert.equal(formatNotesReport([], { empty: "No notes." }), "No notes.");
+});
+
+test("report replies: the key, its report and where the report lives", () => {
+  assert.equal(reportReplyKey("2026-12-14-0700"), "report:2026-12-14-0700");
+  assert.equal(reportReplyKey(null), "report:unknown");
+  assert.equal(reportReplyKey("2026-12-14-0700; drop"), "report:unknown");
+  assert.deepEqual(reportOfKey("report:2026-12-14-0700"), { stamp: "2026-12-14-0700", label: "2026-12-14 07:00" });
+  assert.equal(reportOfKey("report:unknown"), null);
+  assert.equal(reportOfKey("witus-online/141-admin-tasks.md"), null);
+  assert.equal(reportReplyPath({ repo_path: "/repo/witus/", task_key: "report:2026-12-14-0700" }), "/repo/witus/plans/reports/status/2026-12-14-0700.md");
+  assert.equal(reportReplyPath({ repo_path: "/repo/witus", task_key: "report:unknown" }), "/repo/witus/plans/reports/status/");
+});
+
+test("formatNotesReport: a report reply prints as one, never as a closed task", () => {
+  const reply = (over) =>
+    row({
+      id: "eeeeeeee-0000-4000-8000-000000000005",
+      task_key: "report:2026-12-14-0700",
+      task_number: null,
+      task_title: "Reply to the status report of 2026-12-14 07:00",
+      task_file: null,
+      kind: "note",
+      body: "Merge the bundle first.",
+      author: "email-reply",
+      task_open: false,
+      ...over,
+    });
+  const lines = formatNotesReport([reply(), row()]).split("\n");
+  const at = lines.indexOf("    eeeeeeee  note  Reply to the status report of 2026-12-14 07:00  (reply to the 2026-12-14 07:00 report)");
+  assert.ok(at > 0, lines.join("\n"));
+  assert.equal(lines[at + 1], "      /repo/witus/plans/reports/status/2026-12-14-0700.md");
+  assert.equal(lines[at + 2], "      2026-12-10 14:05 UTC");
+  assert.equal(lines[at + 3], "        Merge the bundle first.");
+  assert.equal(lines.some((l) => l.includes("(task closed)")), false);
+  // The other note in the same report prints exactly as before.
+  assert.ok(lines.includes("    3f2a9c10  question  #141 Admin tasks page"));
+  assert.ok(lines.includes("      /repo/witus/plans/user-tasks/141-admin-tasks.md"));
+
+  const unknown = formatNotesReport([reply({ task_key: "report:unknown", task_title: "Reply to a status report", kind: "question" })]).split("\n");
+  assert.equal(unknown[2], "    eeeeeeee  question  Reply to a status report  (reply to a status report)");
+  assert.equal(unknown[3], "      /repo/witus/plans/reports/status/");
+  // An open task row never applies to a report key, but the label wins either way.
+  assert.match(formatNotesReport([reply({ task_open: true })]), /\(reply to the 2026-12-14 07:00 report\)/);
 });
