@@ -210,6 +210,7 @@ Expected output ends with `[✓] migrations applied successfully!`. Re-run the r
 | `0010_library_epub.sql` | `library_document.epub`, `epub_bytes` (nullable; EPUB download on /admin/library) | Yes |
 | `0011_dora_alarms.sql` | `dora_alarms` (failed-deploy alarm sends, /admin/dora) plus one index | Yes |
 | `0012_operator_task_notes.sql` | `operator_task_note` (notes and questions on /admin/tasks) plus two indexes | Yes |
+| `0013_status_reports.sql` | `status_reports` (one row per status report sent, /admin/reports) plus two indexes | Yes |
 
 ## Operator task sync (a laptop command, not a post-deploy step)
 
@@ -364,3 +365,135 @@ printf 'Authorization: Bearer %s\n' "$(security find-generic-password -s witus-c
 
 Expected when nothing is failing: `{"ok":true,"data":{"alarms":0,"openBeforeStart":0,"sent":0,"alreadySent":0,"resolved":0,"errors":[]}}`.
 A run is safe to repeat: an alarm already emailed is counted in `alreadySent` and never sent again.
+
+## Status reports (/api/reports/status, /admin/reports)
+
+Three reports a day, at 07:00, 13:00 and 19:00 America/Indianapolis, skipped when nothing changed
+(plan 44). The Mac writes them; the server mails them. Pieces:
+
+| Piece | Where | What it does |
+| --- | --- | --- |
+| Facts | `scripts/status-report/facts.mjs` | Reads task queues, the checklist, GitHub (`gh`), the transcripts' costs, the blog ledger, the job table, bugs and roadmaps; writes `plans/reports/status/<stamp>-facts.json` and `<stamp>-digest.md` |
+| Skill | `.claude/skills/status-report/` | The procedure: facts, write the report and summary from `templates/report.md`, check, render, send |
+| Checks and state | `scripts/status-report/io.mjs` | `check`, `payload`, `header`, `record`, `skip`, `due-slot`; keeps `plans/reports/status/state.json` and `logs/runs.log` |
+| Send | `scripts/status-report/send.sh` | Builds the payload and posts it with curl; the bearer goes through a pipe |
+| Schedule | `scripts/status-report/run.sh`, `online.witus.status-report.plist`, `install.sh` | launchd starts `run.sh` at the three times; `run.sh` runs the skill headlessly once per slot |
+| Sender | `app/api/reports/status/route.ts` | Stores a `status_reports` row, mails the summary with the PDF and the EPUB to the Kindle |
+| History | `/admin/reports` | Every send, newest first, with a link to the stored summary |
+
+Everything under `plans/reports/status/` is gitignored: reports, PDFs, EPUBs, facts, the state file,
+the cost cache and the logs. The PDF and EPUB are never stored on the server; a resend posts them again.
+
+### The route
+
+`POST https://www.witus.online/api/reports/status` with `Authorization: Bearer <REPORTS_SECRET>` and a
+JSON body `{ stamp, slot, subject, summaryHtml, summaryText, pdf: { name, base64 }, epub: { name, base64 },
+legs? }` (`legs` is `["email"]`, `["kindle"]` or both, default both). The body limit is 4.4 MB (Vercel
+refuses 4.5 MB); the PDF may be 2.5 MB and the EPUB 700 KB decoded.
+
+| HTTP | Meaning |
+| --- | --- |
+| 200 | `{ ok: true, id, sent: { email, kindle } }`: the row is written and Mailgun accepted every leg asked for |
+| 400 | The body is not valid (the error names the field) |
+| 401 | Wrong or missing bearer: the Vercel value and the laptop's `.env.local` value differ |
+| 413 | Too large: shorten the report |
+| 502 | `send_failed`: the row is written, a Mailgun leg failed; resend that leg |
+| 503 | A variable is missing (the error names it and points here), or `no_table` (migration 0013 has not run) |
+
+### Environment variables
+
+On Vercel (production), never in the repo:
+
+| Variable | Required | What |
+| --- | --- | --- |
+| `REPORTS_SECRET` | Yes | The bearer, 16 or more characters. The same value is in the witus `.env.local` on the Mac |
+| `REPORTS_TO` | Yes | The address that gets the summary email with the PDF |
+| `REPORTS_KINDLE_TO` | Yes | The Send to Kindle address that gets the EPUB |
+| `MAILGUN_API_KEY`, `MAILGUN_DOMAIN` | Yes (already set) | The existing Mailgun sender (`lib/mailgun.ts`) |
+| `REPORTS_FROM` | No | Overrides the sender. Default `noreply@mg.witus.online`, the address BAM approved on his Amazon account for Send to Kindle (task 177); Amazon drops mail from any other sender, so change it only after approving the new one there |
+| `REPORTS_MAILGUN_DOMAIN` | No | The Mailgun domain to send through, when `MAILGUN_DOMAIN` is not one that can send as the sender above |
+
+Set them once, in one terminal, without pasting a value (the addresses are typed at a hidden prompt;
+the secret is generated and piped to Vercel and to `.env.local`, never shown):
+
+```sh
+cd /Users/bam/Code_NOiCloud/ai-builds/gemini/witus
+read -rs -p "Reports address: " a; echo; printf %s "$a" | vercel env add REPORTS_TO production; unset a
+read -rs -p "Kindle address: " a; echo; printf %s "$a" | vercel env add REPORTS_KINDLE_TO production; unset a
+v="$(openssl rand -hex 32)"
+printf %s "$v" | vercel env add REPORTS_SECRET production
+printf 'REPORTS_SECRET=%s\n' "$v" >> .env.local
+unset v
+vercel redeploy www.witus.online --target production
+```
+
+To rotate the secret, `vercel env rm REPORTS_SECRET production --yes`, delete the `REPORTS_SECRET`
+line from `.env.local`, and run the last five lines again.
+
+### Send a report by hand
+
+The whole run, headless, exactly as launchd runs it (ignores the slot gate):
+
+```sh
+cd /Users/bam/Code_NOiCloud/ai-builds/gemini/witus
+FORCE_STATUS_REPORT=1 scripts/status-report/run.sh
+tail -20 plans/reports/status/logs/runs.log
+```
+
+Or interactively: open Claude Code in the witus folder and type `/status-report`.
+
+The command `run.sh` runs (the flags are the ones `claude --help` lists on this Mac, Claude Code 2.1.112):
+
+```sh
+claude -p "/status-report" --session-id "$sid" --permission-mode dontAsk --max-budget-usd 5 \
+  --output-format text --allowedTools "Skill(status-report)" "Read" "Grep" "Glob" \
+  "Edit(./plans/reports/status/**)" "Bash(node scripts/status-report/facts.mjs)" \
+  "Bash(node scripts/status-report/facts.mjs *)" "Bash(node scripts/status-report/io.mjs *)" \
+  "Bash(npm run library:pdf -- plans/reports/status/*)" "Bash(npm run library:epub -- plans/reports/status/*)" \
+  "Bash(scripts/status-report/send.sh *)"
+```
+
+`--permission-mode dontAsk` denies every tool call that would otherwise ask, so the run can never
+stop at a prompt; only the allow list runs (an `Edit(...)` rule also covers creating files).
+`--max-budget-usd 5` stops the run at the plan's hard flag for one report run. The session id lets
+`facts.mjs` price each report run on its own line (`rr-...`). If a log shows a denied step, add the
+narrowest rule for it to `run.sh` and to this block.
+
+### Resend a report
+
+The files stay in `plans/reports/status/`, so a resend posts the same report again (a new row on
+`/admin/reports`):
+
+```sh
+scripts/status-report/send.sh 2026-12-13-1900                # both legs
+scripts/status-report/send.sh 2026-12-13-1900 --legs kindle  # only the EPUB to the Kindle
+scripts/status-report/send.sh 2026-12-13-1900 --dry          # build and size the payload, post nothing
+```
+
+### The schedule (launchd)
+
+```sh
+scripts/status-report/install.sh --print      # the filled-in plist; installs nothing
+scripts/status-report/install.sh              # install and load (BAM approves this, task 175)
+launchctl print gui/$(id -u)/online.witus.status-report | grep -E 'state|last exit'
+scripts/status-report/install.sh --uninstall  # stop the reports
+```
+
+`install.sh` copies `online.witus.status-report.plist` to `~/Library/LaunchAgents/` with the witus
+path and a PATH holding `node`, `claude` and `gh` (launchd does not read the shell profile; run it
+again after changing node versions). The job fires at 07:00, 13:00 and 19:00 local time (this Mac is
+on America/Indiana/Indianapolis); launchd runs a missed job once on wake, and `run.sh` sends only while
+the slot is still due (its hour plus two) and not yet sent or skipped. Logs: `plans/reports/status/logs/`
+(`<stamp>-run.log` per run, `runs.log` one line per send or skip, `launchd.out` and `launchd.err`).
+
+### Facts by hand, and "since"
+
+```sh
+node scripts/status-report/facts.mjs --dry --no-github > /tmp/facts.json   # counts on stderr, nothing written
+node scripts/status-report/facts.mjs --since 2026-12-13T07:00:00-05:00
+```
+
+"Since" is the facts time of the last report Mailgun accepted (`state.json`, `lastReport.factsAt`);
+a skipped or failed run does not move it. The first run, with no state, looks back 24 hours. The
+cost cache (`cost-cache.json`) is safe to delete; the next run re-reads every transcript (about a
+minute).
