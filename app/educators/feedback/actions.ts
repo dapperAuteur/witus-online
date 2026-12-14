@@ -1,7 +1,12 @@
 "use server";
 
 import { after } from "next/server";
-import { sendToInbox } from "@/lib/inbox-sender";
+import {
+  INBOX_EMAIL_ERROR,
+  INBOX_NAME_MAX,
+  isInboxEmail,
+} from "@/lib/inbox-contract.mjs";
+import { submitToInbox } from "@/lib/inbox-sender";
 import {
   BVC_SUBMISSIONS_EMAIL,
   bvcFromAddress,
@@ -65,10 +70,18 @@ export async function feedbackAction(
     };
   }
 
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  // The Inbox's own rules (lib/inbox-contract.mjs): the Inbox refuses the whole submission over
+  // a name or email that breaks them, so turn it back here where the visitor can fix it.
+  if (email && !isInboxEmail(email)) {
     return {
       status: "error",
-      error: "That email address looks off. Leave it blank if you do not want to be contacted.",
+      error: `${INBOX_EMAIL_ERROR} Or leave it blank if you do not want to be contacted.`,
+    };
+  }
+  if (name.length > INBOX_NAME_MAX) {
+    return {
+      status: "error",
+      error: `Please keep your name under ${INBOX_NAME_MAX} characters, or leave it blank.`,
     };
   }
 
@@ -113,36 +126,27 @@ export async function feedbackAction(
     };
   }
 
+  // Mirror to the Inbox after the response. The Mailgun email above is the record; this copy is
+  // shaped to the Inbox's rules (a blank name or email is left out) and any failure is logged
+  // with form type and status (submitToInbox never throws, so nothing escapes after()).
   after(async () => {
-    const inbox = await sendToInbox({
-      inboxUrl:   process.env.INBOX_INGEST_URL!,
-      sourceSlug: process.env.INBOX_SOURCE_SLUG!,
-      hmacSecret: process.env.INBOX_INGEST_SECRET!,
-      submission: {
-        form_type: "bvc-feedback",
-        priority: "normal",
-        ...(email && { submitter_email: email }),
-        ...(name && { submitter_name: name }),
-        payload: {
-          packet: packetId,
-          "subject-taught": subjectTaught,
-          grades,
-          country,
-          students,
-          "what-worked": whatWorked,
-          "what-didnt": whatDidnt,
-          recommend,
-          rating,
-        },
+    await submitToInbox({
+      form_type: "bvc-feedback",
+      priority: "normal",
+      submitter_email: email,
+      submitter_name: name,
+      payload: {
+        packet: packetId,
+        "subject-taught": subjectTaught,
+        grades,
+        country,
+        students,
+        "what-worked": whatWorked,
+        "what-didnt": whatDidnt,
+        recommend,
+        rating,
       },
     });
-    if (!inbox.ok) {
-      console.error("[inbox-sender] failed", {
-        source: process.env.INBOX_SOURCE_SLUG,
-        form_type: "bvc-feedback",
-        http_status: inbox.status,
-      });
-    }
   });
 
   if (result.detail === "dev-log") {

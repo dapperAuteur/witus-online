@@ -14,9 +14,11 @@ import {
   createRateLimiter,
   parseWaitlistFields,
   submitWaitlist,
+  WAITLIST_CONTACT_EMAIL,
   waitlistFormType,
   waitlistHref,
 } from "../../lib/waitlist/waitlist.mjs";
+import { INBOX_EMAIL_ERROR } from "../../lib/inbox-contract.mjs";
 
 const src = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), "utf8");
 
@@ -122,16 +124,55 @@ test("form type follows the <product>-waitlist pattern and fits the contract", (
 });
 
 test("a failed or throwing send is an error, not a thank-you", async () => {
-  const failed = await run({ send: async () => ({ ok: false, status: 401 }) });
-  assert.equal(failed.result.ok, false);
-  assert.equal(failed.result.code, "inbox_failed");
+  for (const status of [0, 408, 429, 500, 503]) {
+    const failed = await run({ send: async () => ({ ok: false, status }) });
+    assert.equal(failed.result.ok, false, String(status));
+    assert.equal(failed.result.code, "inbox_failed", String(status));
+    assert.match(failed.result.error, /try again in a few minutes/, String(status));
+  }
+  const logged = [];
   const thrown = await run({
     send: async () => {
       throw new Error("network");
     },
+    log: (message, fields) => logged.push({ message, fields }),
   });
   assert.equal(thrown.result.ok, false);
   assert.equal(thrown.result.code, "inbox_failed");
+  // A send that throws is still on record: form type and status only.
+  assert.deepEqual(logged, [{ message: "[waitlist] send threw", fields: { form_type: "invest-witus-waitlist", http_status: 0 } }]);
+});
+
+test("a permanent refusal (4xx) does not tell the visitor to retry; it gives an address to write to", async () => {
+  for (const status of [400, 401, 413]) {
+    const refused = await run({ send: async () => ({ ok: false, status }) });
+    assert.equal(refused.result.ok, false, String(status));
+    assert.equal(refused.result.code, "inbox_refused", String(status));
+    assert.doesNotMatch(refused.result.error, /try again in a few minutes/, String(status));
+    assert.match(refused.result.error, new RegExp(WAITLIST_CONTACT_EMAIL.replace(".", "\\.")), String(status));
+  }
+  assert.match(src("app/privacy/page.tsx"), new RegExp(`mailto:${WAITLIST_CONTACT_EMAIL.toLowerCase().replace(".", "\\.")}`));
+});
+
+test("an address the old check accepted and the Inbox refuses is turned back on the form, and nothing is sent", async () => {
+  for (const email of ["a@b.c", "first!last@example.com", "user@münchen.de", "us..er@example.com"]) {
+    assert.equal(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email), true, `old check accepted ${email}`);
+    const parsed = parseWaitlistFields({ email });
+    assert.equal(parsed.code, "email_invalid", email);
+    assert.equal(parsed.field, "email", email);
+    assert.equal(parsed.error, INBOX_EMAIL_ERROR, email);
+    const { result, sent } = await run({ fields: { ...FIELDS, email } });
+    assert.equal(result.code, "email_invalid", email);
+    assert.equal(sent.length, 0, email);
+  }
+});
+
+test("a typo does not use up the visitor's hourly tries", async () => {
+  const limiter = createRateLimiter({ limit: 1, windowMs: 60_000 });
+  const bad = await run({ limiter, fields: { ...FIELDS, email: "a@b.c" } });
+  assert.equal(bad.result.code, "email_invalid");
+  const good = await run({ limiter });
+  assert.equal(good.result.ok, true);
 });
 
 // ---- honeypot ----

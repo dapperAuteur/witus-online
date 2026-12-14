@@ -2,7 +2,12 @@
 
 import { redirect } from "next/navigation";
 import { after } from "next/server";
-import { sendToInbox } from "@/lib/inbox-sender";
+import {
+  INBOX_EMAIL_ERROR,
+  INBOX_NAME_MAX,
+  isInboxEmail,
+} from "@/lib/inbox-contract.mjs";
+import { submitToInbox } from "@/lib/inbox-sender";
 import {
   BVC_SUBMISSIONS_EMAIL,
   bvcFromAddress,
@@ -44,10 +49,6 @@ function missingFields(record: Record<string, string>): string[] {
   return Object.entries(record)
     .filter(([, value]) => !value)
     .map(([key]) => key);
-}
-
-function isEmail(value: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 
 /**
@@ -105,10 +106,15 @@ export async function pilotSignupAction(
     };
   }
 
-  if (!isEmail(email)) {
+  // The Inbox's own rules (lib/inbox-contract.mjs): the Inbox refuses the whole submission over
+  // a name or email that breaks them, so turn it back here where the visitor can fix it.
+  if (!isInboxEmail(email)) {
+    return { status: "error", error: INBOX_EMAIL_ERROR };
+  }
+  if (name.length > INBOX_NAME_MAX) {
     return {
       status: "error",
-      error: "That email address looks off. Please double-check.",
+      error: `Please keep your name under ${INBOX_NAME_MAX} characters.`,
     };
   }
 
@@ -154,39 +160,30 @@ export async function pilotSignupAction(
     };
   }
 
+  // Mirror to the Inbox after the response. The Mailgun email above is the record; this copy is
+  // shaped to the Inbox's rules and any failure is logged with form type and status
+  // (submitToInbox never throws, so nothing escapes after()).
   after(async () => {
-    const inbox = await sendToInbox({
-      inboxUrl:   process.env.INBOX_INGEST_URL!,
-      sourceSlug: process.env.INBOX_SOURCE_SLUG!,
-      hmacSecret: process.env.INBOX_INGEST_SECRET!,
-      submission: {
-        form_type: "bvc-pilot-signup",
-        priority: "high",
-        submitter_email: email,
-        submitter_name: name,
-        payload: {
-          role,
-          school,
-          district,
-          country,
-          subjects,
-          grades,
-          "years-teaching": years,
-          timeline,
-          "students-per-class": students,
-          "how-heard": howHeard,
-          "commodity-interests": interests,
-          other,
-        },
+    await submitToInbox({
+      form_type: "bvc-pilot-signup",
+      priority: "high",
+      submitter_email: email,
+      submitter_name: name,
+      payload: {
+        role,
+        school,
+        district,
+        country,
+        subjects,
+        grades,
+        "years-teaching": years,
+        timeline,
+        "students-per-class": students,
+        "how-heard": howHeard,
+        "commodity-interests": interests,
+        other,
       },
     });
-    if (!inbox.ok) {
-      console.error("[inbox-sender] failed", {
-        source: process.env.INBOX_SOURCE_SLUG,
-        form_type: "bvc-pilot-signup",
-        http_status: inbox.status,
-      });
-    }
   });
 
   if (result.detail === "dev-log") {
