@@ -3,7 +3,7 @@ app: witus-online
 name: WitUS
 stage: live
 url: https://www.witus.online
-updated: 2026-12-13
+updated: 2026-12-14
 ---
 
 # Roadmap
@@ -21,6 +21,7 @@ admin roadmap page, so it keeps the shared five-section format.
 
 ## In progress
 - Status reports three times a day (plan 44): a facts script and a Claude Code skill on the Mac write the report; `POST /api/reports/status` mails the summary with the PDF and the EPUB to the Kindle; `/admin/reports` keeps the history (branch `feat/status-reports`, migration 0013, tasks 175 and 176)
+- Replies to a status report by email: the summary email's Reply-To goes to a Mailgun receiving route, `POST /api/reports/reply` checks Mailgun's signature and the sender and stores the reply as a note, and the next session-start check prints it (branch `feat/report-replies`; needs the Mailgun route, `MAILGUN_WEBHOOK_SIGNING_KEY` and `REPORTS_REPLY_TO`)
 - Operator tasks (`/admin/tasks`): the urgency badges filter the list, and BAM can leave notes and ask Claude questions on a task; the session-start sync prints them and `scripts/task-notes.mjs` answers them (branch `feat/admin-tasks-filters-and-notes`, migration 0012)
 - DORA metrics page (`/admin/dora`): deploy frequency, lead time (authoring and merge wait), change fail rate, recovery time, rework rate and credits per change, per app and ecosystem-wide over 30 and 90 days, plus the hourly failed-deploy alarm email (branch `feat/dora-metrics`, task 159)
 
