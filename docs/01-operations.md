@@ -342,11 +342,11 @@ one terminal, never pasted:
 cd /Users/bam/Code_NOiCloud/ai-builds/gemini/witus
 v="$(openssl rand -hex 32)"
 vercel env rm CRON_SECRET production --yes 2>/dev/null   # only if an older value exists
-printf %s "$v" | vercel env add CRON_SECRET production
+printf %s "$v" | vercel env add CRON_SECRET --environment production --type secret
 printf %s "$v" | gh secret set WITUS_CRON_SECRET --repo dapperAuteur/witus-online
 security add-generic-password -U -a "$USER" -s witus-cron-secret -w "$v"
 unset v
-vercel redeploy www.witus.online --target production
+vercel redeploy www.witus.online --environment production
 ```
 
 The daily cost-snapshot cron uses the same `CRON_SECRET`; Vercel sends the current value, so it
@@ -414,21 +414,38 @@ On Vercel (production), never in the repo:
 | `REPORTS_MAILGUN_DOMAIN` | No | The Mailgun domain to send through, when `MAILGUN_DOMAIN` is not one that can send as the sender above |
 
 Set them once, in one terminal, without pasting a value (the addresses are typed at a hidden prompt;
-the secret is generated and piped to Vercel and to `.env.local`, never shown):
+the secret is generated and piped to Vercel and to `.env.local`, never shown). The lines work in zsh
+(the macOS default) and bash: zsh's `read -p` means "read from a coprocess", so a `read -rs -p "..."`
+prompt fails there with `read: -p: no coprocess` and pipes an empty value to Vercel. `--type secret`
+answers the Vercel CLI's type question, which otherwise waits at an interactive prompt:
 
 ```sh
 cd /Users/bam/Code_NOiCloud/ai-builds/gemini/witus
-read -rs -p "Reports address: " a; echo; printf %s "$a" | vercel env add REPORTS_TO production; unset a
-read -rs -p "Kindle address: " a; echo; printf %s "$a" | vercel env add REPORTS_KINDLE_TO production; unset a
+printf 'Reports address: '; read -rs a; echo; printf %s "$a" | vercel env add REPORTS_TO --environment production --type secret; unset a
+printf 'Kindle address: '; read -rs a; echo; printf %s "$a" | vercel env add REPORTS_KINDLE_TO --environment production --type secret; unset a
 v="$(openssl rand -hex 32)"
-printf %s "$v" | vercel env add REPORTS_SECRET production
-printf 'REPORTS_SECRET=%s\n' "$v" >> .env.local
+printf %s "$v" | vercel env add REPORTS_SECRET --environment production --type secret && printf 'REPORTS_SECRET=%s\n' "$v" >> .env.local
 unset v
-vercel redeploy www.witus.online --target production
+vercel env ls production | grep REPORTS
+vercel redeploy www.witus.online --environment production
 ```
 
+The secret line writes `.env.local` only when Vercel accepted the value. If Vercel answers "A variable
+with the name `REPORTS_SECRET` already exists", the value already there is the one to keep: leave
+`.env.local` as it is. `.env.local` must hold exactly one `REPORTS_SECRET` line; with two, dotenv
+reads the **last** one, and the report gets a 401.
+
+Check the variables, from any terminal, after the redeploy is Ready:
+
+```sh
+curl -sS -X POST -o /dev/null -w '%{http_code}\n' https://www.witus.online/api/reports/status
+```
+
+`401` means every variable is in place (the route checks its variables before the bearer); `503`
+answers with the name of the one still missing.
+
 To rotate the secret, `vercel env rm REPORTS_SECRET production --yes`, delete the `REPORTS_SECRET`
-line from `.env.local`, and run the last five lines again.
+line from `.env.local`, and run the secret line, `unset v` and the redeploy again.
 
 ### Send a report by hand
 
@@ -440,9 +457,24 @@ FORCE_STATUS_REPORT=1 scripts/status-report/run.sh
 tail -20 plans/reports/status/logs/runs.log
 ```
 
+Without `FORCE_STATUS_REPORT=1`, `run.sh` starts a session only inside a due slot (7, 1 and 7, each
+for two hours, not yet sent or skipped). Run by hand outside one, it says so and stops; under launchd
+it stops silently.
+
 Or interactively: open Claude Code in the witus folder and type `/status-report`.
 
-The command `run.sh` runs (the flags are the ones `claude --help` lists on this Mac, Claude Code 2.1.112):
+**If a run log shows `API Error: 400 ... claude_code_version_too_old`,** the `claude` that `run.sh`
+found is older than the API accepts (2026-12-14: 2.1.112 was refused, "version 2.1.251 or newer is
+required"). On this Mac `claude` is the npm global under the nvm node that `install.sh` put on
+launchd's PATH, so update that one, then check the version launchd will see:
+
+```sh
+npm i -g @anthropic-ai/claude-code@latest     # or: claude update
+PATH="$(/usr/libexec/PlistBuddy -c 'Print :EnvironmentVariables:PATH' ~/Library/LaunchAgents/online.witus.status-report.plist)" claude --version
+```
+
+The command `run.sh` runs (the flags are the ones `claude --help` lists on this Mac; written against
+Claude Code 2.1.112, run since 2026-12-14 on 2.1.346):
 
 ```sh
 claude -p "/status-report" --session-id "$sid" --permission-mode dontAsk --max-budget-usd 5 \

@@ -19,7 +19,11 @@ logdir="plans/reports/status/logs"
 mkdir -p "$logdir"
 
 slot="$(node scripts/status-report/io.mjs due-slot 2>>"$logdir/launchd.err")" || exit 0
-[[ -z "$slot" ]] && exit 0
+if [[ -z "$slot" ]]; then
+  # Run by hand in a terminal: say why nothing started (launchd has no terminal, so it stays quiet).
+  [[ -t 2 ]] && echo "run.sh: no slot is due now (7, 1 and 7, two hours each, not yet sent or skipped). FORCE_STATUS_REPORT=1 runs anyway." >&2
+  exit 0
+fi
 
 sid="$(uuidgen | tr '[:upper:]' '[:lower:]')"
 export STATUS_REPORT_SESSION="$sid"
