@@ -413,8 +413,8 @@ On Vercel (production), never in the repo:
 | `MAILGUN_API_KEY`, `MAILGUN_DOMAIN` | Yes (already set) | The existing Mailgun sender (`lib/mailgun.ts`) |
 | `REPORTS_FROM` | No | Overrides the sender. Default `noreply@mg.witus.online`, the address BAM approved on his Amazon account for Send to Kindle (task 177); Amazon drops mail from any other sender, so change it only after approving the new one there |
 | `REPORTS_MAILGUN_DOMAIN` | No | The Mailgun domain to send through, when `MAILGUN_DOMAIN` is not one that can send as the sender above |
-| `REPORTS_REPLY_TO` | No | One plain address, `reports-reply@mg.witus.online`: the summary email's Reply-To. Unset, the email has no Reply-To and no reply line ("Replies by email" below) |
-| `MAILGUN_WEBHOOK_SIGNING_KEY` | For replies | Mailgun's HTTP webhook signing key; `/api/reports/reply` checks every forwarded reply with it |
+| `REPORTS_REPLY_TO` | No | One plain address, `reports-reply@mg.witus.online` (no `+`, at most 30 characters before the `@`): the base of each summary email's own Reply-To, `reports-reply+<stamp>.<token>@mg.witus.online`. Unset, the email has no Reply-To and no reply line ("Replies by email" below) |
+| `MAILGUN_WEBHOOK_SIGNING_KEY` | For replies | Mailgun's HTTP webhook signing key; `/api/reports/reply` checks every forwarded reply with it. `/api/reports/reply` also needs `REPORTS_SECRET` (the reply token's key) and `REPORTS_TO` (the one sender allowed) |
 
 Set them once, in one terminal, without pasting a value (the addresses are typed at a hidden prompt;
 the secret is generated and piped to Vercel and to `.env.local`, never shown). The lines work in zsh
@@ -550,50 +550,79 @@ no task row.
 
 How a reply travels:
 
-1. With `REPORTS_REPLY_TO` set, the summary email carries `Reply-To: reports-reply@mg.witus.online`
-   and ends with the line "Reply to this email: your reply reaches the next Claude session." Unset,
-   the email is exactly what it was before. The Kindle message never gets a Reply-To.
-2. A Mailgun receiving route forwards every message for that address to
+1. With `REPORTS_REPLY_TO` set, each summary email carries its own Reply-To,
+   `reports-reply+<stamp>.<token>@mg.witus.online` (for example
+   `reports-reply+2026-12-14-0700.<16 hex characters>@mg.witus.online`), and ends with the line
+   "Reply to this email: your reply reaches the next Claude session." The token is the first 16 hex
+   characters of HMAC-SHA256 of `report-reply:<stamp>` keyed with `REPORTS_SECRET`, so only the
+   server (and the laptop, which holds the same secret) can make one. A resend of a report carries
+   the same address. Unset, the email is exactly what it was before. The Kindle message never gets a
+   Reply-To.
+2. A Mailgun receiving route forwards every message for `reports-reply+...@mg.witus.online` to
    `POST https://www.witus.online/api/reports/reply` as form data.
-3. The route (checks in `lib/reports/reply-core.mjs`) verifies Mailgun's signature, requires the
-   envelope sender or the From address to be `REPORTS_TO`, and stores Mailgun's `stripped-text` (the
-   reply without the quoted report; `body-plain` when that is empty) in `operator_task_note`: task key
-   `report:<stamp>` read from the subject (`report:unknown` when the subject names no report), author
-   `email-reply`, kind `question` when the text has a `?`, else `note`.
+3. The route (checks in `lib/reports/reply-core.mjs`) lets a message in only past three gates, in
+   order: Mailgun's signature; a recipient address (Mailgun's `recipient` field, which may list
+   several, comma-separated; one is enough) whose token is the right one for its stamp; and the
+   envelope sender or the From address being `REPORTS_TO`. A From header alone can be forged, and
+   these notes are read by Claude sessions as BAM's words, so the token is the real gate.
+4. It stores Mailgun's `stripped-text` (the reply without the quoted report; `body-plain` when that
+   is empty) in `operator_task_note`: task key `report:<stamp>` from the recipient's stamp (the
+   subject is read only for the title text, never for the key or the gates), author `email-reply`,
+   kind `question` when the text has a `?`, else `note`.
 
 What it keeps out: no address is stored (the author is `email-reply`, and any address in the text
 becomes `<address>`), and no log line carries an address, a name or the text. Text over 4,000
 characters is cut, with a marker saying so. A reply holding a secret shape (the same patterns the
 site's notes refuse) is not stored at all; the log names the pattern, never the value. The same text
 for the same report within 24 hours is stored once, because Mailgun retries a forward it thinks
-failed for about 8 hours. Mail from any other address is answered 200 and dropped
-(`[reports-reply] ignored: sender not allowed`).
+failed for about 8 hours.
+
+Every log line after the signature ends with what Mailgun's `X-Mailgun-Spf` and
+`X-Mailgun-Dkim-Check-Result` headers said, for example `(spf=Pass dkim=Pass)`: `absent` when the
+header is missing, `other` when its value is not one plain word, `headers=unreadable` when
+`message-headers` does not parse. They are recorded, not used to refuse. The lines:
+
+| Log line | Meaning |
+| --- | --- |
+| `[reports-reply] stored <kind> <id> for report:<stamp> (...)` | Stored (`already stored` on a Mailgun retry) |
+| `[reports-reply] ignored: no valid reply token (...)` | No `+<stamp>.<token>` address, a wrong token, or a malformed stamp |
+| `[reports-reply] ignored: sender not allowed (...)` | The token was right but the sender was not `REPORTS_TO` |
+| `[reports-reply] refused: That looks like ... (...)` | A secret shape in the text |
+| `[reports-reply] refused: bad_signature` (or `missing_signature`, `stale_signature`) | Not signed by Mailgun with the key on Vercel |
 
 | HTTP | Meaning |
 | --- | --- |
-| 200 | `{ ok: true, stored: true, id }`: stored (`duplicate: true` on a retry of the same text). `{ ok: true, stored: false }`: dropped on purpose (another sender; `code: "empty"`, no text; `code: "secret"`, a secret shape). Mailgun does not retry a 200 |
+| 200 | `{ ok: true, stored: true, id }`: stored (`duplicate: true` on a retry of the same text). `{ ok: true, stored: false }`: dropped on purpose (`code: "bad_token"`, no valid token; no code, another sender; `code: "empty"`, no text; `code: "secret"`, a secret shape). Mailgun does not retry a 200 |
 | 401 | Bad, missing or stale signature (Mailgun's timestamp more than 24 hours old or more than 5 minutes ahead). If every forward gets a 401, the key on Vercel is not the one Mailgun shows |
 | 500 | Database error; Mailgun retries |
-| 503 | `MAILGUN_WEBHOOK_SIGNING_KEY` or `REPORTS_TO` is missing (the error names it), or `no_table` (migration 0012); Mailgun retries |
+| 503 | `MAILGUN_WEBHOOK_SIGNING_KEY`, `REPORTS_SECRET` or `REPORTS_TO` is missing (the error names it), or `no_table` (migration 0012); Mailgun retries |
 
 Set it up once:
 
-1. **The Mailgun route.** In Mailgun: Send, Receiving, Create route. Expression type "Match
-   recipient", recipient `reports-reply@mg.witus.online`; action "Forward" to
-   `https://www.witus.online/api/reports/reply`; priority 0. Keep the URL as it is: Mailgun posts
-   JSON or raw MIME instead of the parsed form to a URL ending in `json` or `mime`. Receiving needs
-   the MX records of `mg.witus.online` to point at Mailgun; on 2026-12-14
-   `dig +short MX mg.witus.online` answered `mxa.mailgun.org` and `mxb.mailgun.org`.
-2. **The two variables**, in one terminal (zsh or bash). The signing key is in Mailgun under Send,
-   Sending, Webhooks, "HTTP webhook signing key" (Mailgun's own documentation lists the same key under
-   Settings, API Security). It is account-wide, and it is neither the API key nor a domain's sending
-   key. It goes in at a hidden prompt, so it never shows on screen or in the shell history:
+1. **The Mailgun route.** In Mailgun: Send, Receiving, Create route, priority 0, action "Forward" to
+   `https://www.witus.online/api/reports/reply`. The filter matches every per-report address with a
+   regular expression, in either of two ways:
+   - Expression type "Custom", expression:
+     `match_recipient("^reports-reply\+.*@mg\.witus\.online$")`
+   - Expression type "Match recipient", recipient: `^reports-reply\+.*@mg\.witus\.online$`
+
+   One backslash before the `+` and each dot, as in Mailgun's own route-filter example
+   (`match_recipient("^chris\+(.*)@example.com$")`; Mailgun reads Python-style regular expressions).
+   Keep the forward URL as it is: Mailgun posts JSON or raw MIME instead of the parsed form to a URL
+   ending in `json` or `mime`. Receiving needs the MX records of `mg.witus.online` to point at
+   Mailgun; on 2026-12-14 `dig +short MX mg.witus.online` answered `mxa.mailgun.org` and
+   `mxb.mailgun.org`.
+2. **The two new variables**, in one terminal (zsh or bash). `REPORTS_SECRET` and `REPORTS_TO` are
+   already set for the sender. The signing key is in Mailgun under Send, Sending, Webhooks, "HTTP
+   webhook signing key" (Mailgun's own documentation lists the same key under Settings, API
+   Security). It is account-wide, and it is neither the API key nor a domain's sending key. It goes
+   in at a hidden prompt, so it never shows on screen or in the shell history:
 
    ```sh
    cd /Users/bam/Code_NOiCloud/ai-builds/gemini/witus
    printf 'Signing key: '; read -rs k; echo; printf %s "$k" | vercel env add MAILGUN_WEBHOOK_SIGNING_KEY --environment production --type secret; unset k
    printf %s reports-reply@mg.witus.online | vercel env add REPORTS_REPLY_TO --environment production --type config
-   vercel env ls production | grep -E 'MAILGUN_WEBHOOK_SIGNING_KEY|REPORTS_REPLY_TO'
+   vercel env ls production | grep -E 'MAILGUN_WEBHOOK_SIGNING_KEY|REPORTS_REPLY_TO|REPORTS_SECRET|REPORTS_TO'
    vercel redeploy www.witus.online --environment production
    ```
 
@@ -603,14 +632,16 @@ Set it up once:
    curl -sS -X POST -o /dev/null -w '%{http_code}\n' https://www.witus.online/api/reports/reply
    ```
 
-   `401` means both variables are in place (the route checks its variables before the signature);
-   `503` answers with the name of the one still missing. Then reply to the next report email (only
-   reports sent after the redeploy carry the Reply-To) and run
-   `node scripts/sync-user-tasks.mjs --check`: the reply prints under "Notes and questions from the
-   site". If it does not, the Vercel function log for `/api/reports/reply` has one `[reports-reply]`
-   line per forward saying what happened.
+   `401` means every variable the route reads is in place (it checks them before the signature);
+   `503` answers with the name of the one still missing. Then wait for the next report email: only
+   reports sent after the redeploy carry the `reports-reply+<stamp>.<token>` Reply-To. Reply to it,
+   and run `node scripts/sync-user-tasks.mjs --check`: the reply prints under "Notes and questions
+   from the site". If it does not, the Vercel function log for `/api/reports/reply` has one
+   `[reports-reply]` line per forward saying which gate stopped it (table above). No line at all
+   means Mailgun did not forward it: check the route's expression against the reply's recipient.
 
-A reply to a report sent before `REPORTS_REPLY_TO` was set goes to the sender address,
-`noreply@mg.witus.online`, which this route does not match, so it never reaches the site. To answer
-one of those, write from the reports address to `reports-reply@mg.witus.online` with the report's
-subject.
+A reply to a report sent before `REPORTS_REPLY_TO` was set goes to the no-reply sender address,
+`noreply@mg.witus.online`, which the route does not match, so it never arrives. Writing to the bare
+`reports-reply@mg.witus.online` does not work either: the route's expression needs the `+` part, and
+without a token `/api/reports/reply` would store nothing anyway (`bad_token`). To answer an older
+report, reply to the next one.
