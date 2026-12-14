@@ -20,6 +20,8 @@ import {
   kindleText,
   MAX_BODY_BYTES,
   parseReportBody,
+  reportsFrom,
+  reportsMailDomain,
   slotFor,
 } from "@/lib/reports/status-core.mjs";
 
@@ -58,7 +60,9 @@ export async function POST(req: Request) {
   if (!parsed.ok) return fail(parsed.status, parsed.code, parsed.error);
   const r = parsed.value;
   const slot = r.slot === "manual" ? slotFor(new Date()) : r.slot;
-  const from = env.REPORTS_FROM || (env.EMAIL_FROM as string);
+  // Both messages come from the sender BAM approved on his Kindle account (task 174).
+  const from = reportsFrom(env);
+  const domain = reportsMailDomain(env);
 
   const sent = { email: false, kindle: false };
   const detail: { email: string | null; kindle: string | null } = { email: null, kindle: null };
@@ -70,6 +74,7 @@ export async function POST(req: Request) {
       subject: r.subject,
       text: r.summaryText,
       html: r.summaryHtml,
+      domain,
       headers: { "X-Witus-Report": "status" },
       attachments: [{ filename: r.pdf.name, data: Buffer.from(r.pdf.base64, "base64"), contentType: "application/pdf" }],
     });
@@ -83,6 +88,7 @@ export async function POST(req: Request) {
       from,
       subject: r.subject,
       text: kindleText(r.subject),
+      domain,
       headers: { "X-Witus-Report": "status-kindle" },
       attachments: [{ filename: r.epub.name, data: Buffer.from(r.epub.base64, "base64"), contentType: "application/epub+zip" }],
     });

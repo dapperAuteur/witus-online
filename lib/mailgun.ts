@@ -9,6 +9,8 @@ export interface SendArgs {
   headers?: Record<string, string>;
   /** Optional reply-to override (e.g. educator's email). */
   replyTo?: string;
+  /** Optional Mailgun sending domain; defaults to MAILGUN_DOMAIN. Same API key. */
+  domain?: string;
   /** Optional HTML body; `text` is still sent as the plain-text part. */
   html?: string;
   /**
@@ -40,7 +42,7 @@ export interface SendResult {
  */
 export async function sendMail(args: SendArgs): Promise<SendResult> {
   const apiKey = process.env.MAILGUN_API_KEY;
-  const domain = process.env.MAILGUN_DOMAIN;
+  const domain = args.domain || process.env.MAILGUN_DOMAIN;
 
   if (!apiKey || !domain) {
     console.warn(
