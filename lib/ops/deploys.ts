@@ -4,7 +4,7 @@ import { getEnv } from "@/lib/env";
 import { ROADMAP_APPS, type RoadmapApp } from "@/lib/roadmap/registry";
 import { explainGithubError, githubGet, isPermissionError, OPS_GITHUB_TAG, OPS_REVALIDATE_SECONDS } from "@/lib/github/client";
 import { mapWithConcurrency } from "./concurrency.mjs";
-import { classifyDeploy, deployRank } from "./deploy-state.mjs";
+import { classifyDeploy, deployRank, loadProductionDeployments } from "./deploy-state.mjs";
 import { loadVercelStatus } from "./vercel-status.mjs";
 
 /**
@@ -12,6 +12,9 @@ import { loadVercelStatus } from "./vercel-status.mjs";
  * there). Per repo, in sequence where one answer decides the next; the assembled overview is cached
  * five minutes as one entry (loadDeploysOverview):
  *   GET /repos/{r}/deployments?environment=Production&per_page=5
+ *   GET /repos/{r}/deployments?environment=Production%20%E2%80%93%20{name}&per_page=5
+ *        the environment a repo linked to several Vercel projects uses for the project named after
+ *        the repo (fit-t-cent-assessments); both are read and merged (lib/ops/deploy-state.mjs)
  *   GET /repos/{r}/deployments/{id}/statuses?per_page=1   newest first; more only while not success
  *   GET /repos/{r}/commits/main                          head of main
  *   GET /repos/{r}/compare/{liveSha}...main              only when live != main, for the count
@@ -139,7 +142,7 @@ async function fromCommitStatus(base: Omit<Loaded, "state" | "tone" | "latest" |
 /** One repo's verdict. Never throws. */
 export async function loadAppDeploy(app: RoadmapApp, repo: string, token: string): Promise<Loaded> {
   const [deps, main] = await Promise.all([
-    githubGet<Deployment[]>(`/repos/${repo}/deployments?environment=Production&per_page=5`, token),
+    loadProductionDeployments<Deployment>({ repo, get: (path: string) => githubGet<Deployment[]>(path, token) }),
     githubGet<{ sha: string }>(`/repos/${repo}/commits/main`, token),
   ]);
   const mainSha = main.ok ? main.data.sha : null;
@@ -191,8 +194,9 @@ export async function loadAppDeploy(app: RoadmapApp, repo: string, token: string
   return finish(base, latest, live, token);
 }
 
-/** Repos read at once. Each starts two requests, so GitHub sees at most 16 in flight (its secondary
- * limit refuses bursts near 100). A cold read of 27 repos is four waves, a few seconds in all. */
+/** Repos read at once. Each starts three requests (two deployment environments and main), so GitHub
+ * sees at most 24 in flight (its secondary limit refuses bursts near 100). A cold read of 27 repos
+ * is four waves, a few seconds in all. */
 export const DEPLOY_CONCURRENCY = 8;
 
 /** Every registry repo, most urgent first. Reads GitHub; pages call the cached wrapper below. */

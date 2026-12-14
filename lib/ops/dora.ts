@@ -10,6 +10,7 @@ import pricesTable from "@/scripts/lib/claude-prices.json";
 import { mapWithConcurrency } from "./concurrency.mjs";
 import { deployTargets } from "./deploys";
 import { appTimeline, creditsByApp, DAY_MS, isPostDeployWorkflow, statusRecords } from "./dora-core.mjs";
+import { productionEnvironments } from "./deploy-state.mjs";
 
 /**
  * Data for /admin/dora and the failed-deploy alarm (definitions: docs/02-dora-metrics.md). Per
@@ -131,7 +132,7 @@ async function readRepoGraph(repo: string, branch: string, token: string, now: n
     const variables: Record<string, unknown> = {
       owner,
       name,
-      envs: ["Production", `Production \u2013 ${name}`],
+      envs: productionEnvironments(repo),
       since,
       branch: `refs/heads/${branch}`,
       dAfter,
