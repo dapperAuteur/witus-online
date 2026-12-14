@@ -1,13 +1,14 @@
 // POST /api/reports/reply: BAM's reply to a status report email, forwarded by Mailgun (docs/01-operations.md,
-// Status reports, "Replies by email"). The summary email carries Reply-To REPORTS_REPLY_TO; a Mailgun
-// receiving route matches that recipient and forwards the parsed message here as form data. The checks
-// and the insert live in lib/reports/reply-core.mjs (tested by npm test); this file reads the form and
-// hands the database to it.
+// Status reports, "Replies by email"). Each summary email carries its own Reply-To,
+// "reports-reply+<stamp>.<token>@mg.witus.online"; a Mailgun receiving route matches that recipient
+// pattern and forwards the parsed message here as form data. The checks and the insert live in
+// lib/reports/reply-core.mjs (tested by npm test); this file reads the form and hands the database to it.
 //
 // proxy.ts does not cover /api/reports, so this route authenticates itself: Mailgun's signature with
-// MAILGUN_WEBHOOK_SIGNING_KEY, then the sender must be REPORTS_TO. Answers:
+// MAILGUN_WEBHOOK_SIGNING_KEY, then the recipient's token (an HMAC of the stamp keyed with
+// REPORTS_SECRET), then the sender must be REPORTS_TO. Answers:
 //   200 { ok: true, stored: true, id }          stored as a note (duplicate: true when a retry)
-//   200 { ok: true, stored: false, code? }       ignored on purpose (sender, empty, secret); no retry
+//   200 { ok: true, stored: false, code? }       ignored on purpose (bad_token, sender, empty, secret); no retry
 //   401 bad, missing or stale signature
 //   503 a variable or the operator_task_note table is missing; 500 a database error (Mailgun retries)
 import { NextResponse } from "next/server";
