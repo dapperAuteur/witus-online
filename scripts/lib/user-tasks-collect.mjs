@@ -32,6 +32,19 @@ function sameNumber(a, b) {
   return a != null && b != null && a.replace(/^0+(?=\d)/, "") === b.replace(/^0+(?=\d)/, "");
 }
 
+/**
+ * The Status cell of the index row whose link points at `file` in the folder root, or null when
+ * no row links to it. Matched by link, never by substring: another task's row can name a file in
+ * its text (witus row 159 mentions 02-bam-checklist.md), and that row's status is not this file's.
+ */
+export function indexStatusForFile(indexText, file) {
+  for (const row of parseIndexTable(indexText)) {
+    if (!row.link) continue;
+    if (row.link.replace(/^(\.\.\/)?user-tasks\//, "") === file) return row.status ?? "";
+  }
+  return null;
+}
+
 function listFiles(dir) {
   try {
     return readdirSync(dir, { withFileTypes: true })

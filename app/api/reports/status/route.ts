@@ -3,8 +3,8 @@
 // rendered PDF and EPUB here with `Authorization: Bearer <REPORTS_SECRET>`. This route writes one
 // status_reports row and sends two Mailgun messages: the summary with the PDF attached to REPORTS_TO,
 // and a short body with the EPUB attached to REPORTS_KINDLE_TO. The addresses exist only in Vercel
-// env; nothing here logs or returns them. With REPORTS_REPLY_TO set, the summary carries that
-// Reply-To, and BAM's reply comes back through POST /api/reports/reply as a note for the next session.
+// env; nothing here logs or returns them. The summary carries its own Reply-To (on REPORTS_REPLY_TO,
+// or the built-in reports-reply@mg.witus.online), and BAM's reply comes back through POST /api/reports/reply as a note for the next session.
 //
 // Fails closed like the cron routes: a missing variable is a labelled 503 naming it and the runbook
 // section, a wrong or missing bearer is a 401, a body over the limit is a 413. Answers:
@@ -70,7 +70,7 @@ export async function POST(req: Request) {
   const detail: { email: string | null; kindle: string | null } = { email: null, kindle: null };
 
   if (r.legs.email) {
-    // summaryMessage adds the Reply-To and its last line only when REPORTS_REPLY_TO is set.
+    // summaryMessage adds the Reply-To and its last line unless REPORTS_REPLY_TO is "off".
     const res = await sendMail({
       ...summaryMessage(env, r),
       attachments: [{ filename: r.pdf.name, data: Buffer.from(r.pdf.base64, "base64"), contentType: "application/pdf" }],

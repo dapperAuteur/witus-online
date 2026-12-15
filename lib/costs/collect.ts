@@ -5,10 +5,11 @@ import { eq, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import { services, serviceSnapshots } from "@/db/schema";
 import { parseNeonProjectKeys } from "@/lib/cost-cleanup";
-import { fetchNeonProjectUsage } from "./neon";
+import { fetchNeonProjectUsage, type NeonProjectUsage } from "./neon";
+import { hideSupersededNeonStoreRows, isNeonStore, pairNeonStores, storeFields } from "./neon-stores";
 import { SEED_SERVICES } from "./registry-seed";
 import { sendVendorBills, type VendorBillEvent } from "./centos-sender";
-import { fetchVercelCosts, fetchVercelStores } from "./vercel";
+import { fetchVercelCosts, fetchVercelStores, type VercelStore } from "./vercel";
 
 export interface CollectEnv {
   VERCEL_TOKEN?: string;
@@ -33,6 +34,10 @@ export async function collectCosts(db: Db, env: CollectEnv): Promise<CollectResu
   const events: VendorBillEvent[] = [];
   const now = new Date();
   const periodStart = new Date(now.getTime() - 30 * 864e5);
+  // Neon stores wait for step 4: each one that matches a Neon project read there is written into
+  // that project's row (lib/costs/neon-stores.ts), so one Neon project is one row.
+  const neonStores: VercelStore[] = [];
+  let writeStoreRow: ((st: VercelStore) => Promise<void>) | null = null;
 
   // 1. Manual seed rows: insert if missing, never overwrite what BAM edited.
   for (const s of SEED_SERVICES) {
@@ -67,16 +72,21 @@ export async function collectCosts(db: Db, env: CollectEnv): Promise<CollectResu
 
       // 3. Marketplace resources on the Vercel invoice: one service row per store, plan as reported.
       const stores = await fetchVercelStores(env.VERCEL_TOKEN, report.teamId);
-      for (const st of stores) {
+      const teamSlug = report.teamSlug;
+      writeStoreRow = async (st: VercelStore) => {
         const slug = `vercel-store-${slugify(st.name)}`;
         const name = `${st.product}: ${st.name}`;
         await db
           .insert(services)
-          .values({ slug, name, vendor: st.product, category: st.type === "blob" ? "storage" : "database", billedVia: "vercel", usageSource: "vercel_store", plan: st.plan ?? null, externalId: st.id, accountUrl: `https://vercel.com/${report.teamSlug}/~/integrations`, usedBy: st.projectCount ? `${st.projectCount} project(s)` : "unlinked", active: st.status !== "uninstalled", lastVerifiedAt: now })
+          .values({ slug, name, vendor: st.product, category: st.type === "blob" ? "storage" : "database", billedVia: "vercel", usageSource: "vercel_store", plan: st.plan ?? null, externalId: st.id, accountUrl: `https://vercel.com/${teamSlug}/~/integrations`, usedBy: st.projectCount ? `${st.projectCount} project(s)` : "unlinked", active: st.status !== "uninstalled", lastVerifiedAt: now })
           .onConflictDoUpdate({ target: services.slug, set: { name, plan: st.plan ?? null, usedBy: st.projectCount ? `${st.projectCount} project(s)` : "unlinked", active: st.status !== "uninstalled", lastVerifiedAt: now, updatedAt: now } });
         result.servicesUpserted++;
         await db.insert(serviceSnapshots).values({ serviceSlug: slug, periodStart, periodEnd: now, usageCost: "0", lines: [{ line: `plan ${st.plan ?? "unknown"} (${st.planId ?? "?"})`, quantity: st.projectCount, unit: "project", cost: 0 }], detail: { status: st.status ?? null, planId: st.planId ?? null }, source: "vercel:/v1/storage/stores" });
         result.snapshots++;
+      };
+      for (const st of stores) {
+        if (isNeonStore(st)) neonStores.push(st);
+        else await writeStoreRow(st);
       }
     } catch (e) {
       result.errors.push(`vercel: ${e instanceof Error ? e.message : String(e)}`);
@@ -90,14 +100,25 @@ export async function collectCosts(db: Db, env: CollectEnv): Promise<CollectResu
   } catch (e) {
     result.errors.push(`neon keys: ${e instanceof Error ? e.message : String(e)}`);
   }
+  const usages: NeonProjectUsage[] = [];
   for (const [projectId, key] of Object.entries(keys ?? {})) {
     try {
-      const u = await fetchNeonProjectUsage(projectId, key);
+      usages.push(await fetchNeonProjectUsage(projectId, key));
+    } catch (e) {
+      result.errors.push(`neon ${projectId}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  const { storeFor, unpaired } = pairNeonStores(neonStores, usages);
+  for (const u of usages) {
+    const projectId = u.projectId;
+    try {
       const slug = `neon-${projectId}`;
+      const st = storeFor.get(projectId);
+      const fromStore = st ? storeFields(st) : {};
       await db
         .insert(services)
-        .values({ slug, name: `Neon: ${u.name}`, vendor: "Neon", category: "database", billedVia: "vercel", usageSource: "neon", externalId: projectId, accountUrl: `https://console.neon.tech/app/projects/${projectId}`, lastVerifiedAt: now })
-        .onConflictDoUpdate({ target: services.slug, set: { name: `Neon: ${u.name}`, lastVerifiedAt: now, updatedAt: now } });
+        .values({ slug, name: `Neon: ${u.name}`, vendor: "Neon", category: "database", billedVia: "vercel", usageSource: "neon", externalId: projectId, accountUrl: `https://console.neon.tech/app/projects/${projectId}`, ...fromStore, lastVerifiedAt: now })
+        .onConflictDoUpdate({ target: services.slug, set: { name: `Neon: ${u.name}`, ...fromStore, lastVerifiedAt: now, updatedAt: now } });
       result.servicesUpserted++;
       const lines = [
         { line: "branches", quantity: u.branches, unit: "branch", cost: 0 },
@@ -106,10 +127,21 @@ export async function collectCosts(db: Db, env: CollectEnv): Promise<CollectResu
         ...(u.storageBytes != null ? [{ line: "storage", quantity: Math.round(u.storageBytes / 1e7) / 100, unit: "GB", cost: 0 }] : []),
         ...(u.writtenDataBytes != null ? [{ line: "written data", quantity: Math.round(u.writtenDataBytes / 1e7) / 100, unit: "GB", cost: 0 }] : []),
       ];
-      await db.insert(serviceSnapshots).values({ serviceSlug: slug, periodStart, periodEnd: now, usageCost: "0", lines, detail: { consumptionPeriodEnd: u.consumptionPeriodEnd ?? null }, source: "neon:/projects/{id}" });
+      const vercelStore = st ? { id: st.id, status: st.status ?? null, planId: st.planId ?? null } : null;
+      await db.insert(serviceSnapshots).values({ serviceSlug: slug, periodStart, periodEnd: now, usageCost: "0", lines, detail: { consumptionPeriodEnd: u.consumptionPeriodEnd ?? null, vercelStore }, source: "neon:/projects/{id}" });
       result.snapshots++;
     } catch (e) {
       result.errors.push(`neon ${projectId}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  // Neon stores with no Neon project read this run (no key, or the read failed) keep their own row.
+  if (writeStoreRow) {
+    for (const st of unpaired) {
+      try {
+        await writeStoreRow(st);
+      } catch (e) {
+        result.errors.push(`vercel store ${st.name}: ${e instanceof Error ? e.message : String(e)}`);
+      }
     }
   }
 
@@ -132,7 +164,8 @@ export async function collectCosts(db: Db, env: CollectEnv): Promise<CollectResu
   return result;
 }
 
-/** Registry joined with each service's latest snapshot, for the admin page. */
+/** Registry joined with each service's latest snapshot, for the admin page. Store rows that an
+ * older run wrote for a Neon project that now has its own row are left out (lib/costs/neon-stores.ts). */
 export async function latestCostRows(db: Db) {
   const rows = await db.execute(sql`
     select s.slug, s.name, s.vendor, s.category, s.plan, s.billed_via, s.base_fee_monthly, s.currency, s.account_url,
@@ -144,9 +177,9 @@ export async function latestCostRows(db: Db) {
     ) snap on true
     order by s.active desc, coalesce(snap.usage_cost, 0) + coalesce(snap.base_fee, s.base_fee_monthly, 0) desc, s.name asc
   `);
-  return rows.rows as unknown as {
+  return hideSupersededNeonStoreRows(rows.rows as unknown as {
     slug: string; name: string; vendor: string; category: string; plan: string | null; billed_via: string; base_fee_monthly: string | null; currency: string; account_url: string | null;
     usage_source: string; used_by: string | null; notes: string | null; active: boolean; last_verified_at: string | null;
     usage_cost: string | null; base_fee: string | null; lines: { line: string; quantity: number; unit: string; cost: number }[] | null; detail: Record<string, unknown> | null; collected_at: string | null; period_start: string | null; period_end: string | null;
-  }[];
+  }[]);
 }
