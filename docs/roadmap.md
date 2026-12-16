@@ -3,7 +3,7 @@ app: witus-online
 name: WitUS
 stage: live
 url: https://www.witus.online
-updated: 2026-12-14
+updated: 2026-12-16
 ---
 
 # Roadmap
@@ -20,6 +20,7 @@ admin roadmap page, so it keeps the shared five-section format.
 - Migrate-on-merge workflows for the app and identity databases
 
 ## In progress
+- Post-deploy automation check: `npm run check:post-deploy` fails when an ecosystem repo has database migrations and no migrate workflow; reads the local checkouts or, with `--remote`, `main` on GitHub; exceptions in `docs/post-deploy-exceptions.json`; a CI step once the roadmap token is an Actions secret (branch `chore/check-post-deploy-automation`, task 184)
 - Status reports three times a day (plan 44): a facts script and a Claude Code skill on the Mac write the report; `POST /api/reports/status` mails the summary with the PDF and the EPUB to the Kindle; `/admin/reports` keeps the history (branch `feat/status-reports`, migration 0013, tasks 175 and 176)
 - Replies to a status report by email: each summary email's Reply-To is its own address with a token keyed by `REPORTS_SECRET`; a Mailgun receiving route forwards replies to `POST /api/reports/reply`, which checks Mailgun's signature, the token and the sender and stores the reply as a note, and the next session-start check prints it (branch `feat/report-replies`; needs the Mailgun route, `MAILGUN_WEBHOOK_SIGNING_KEY` and `REPORTS_REPLY_TO`)
 - Operator tasks (`/admin/tasks`): the urgency badges filter the list, and BAM can leave notes and ask Claude questions on a task; the session-start sync prints them and `scripts/task-notes.mjs` answers them (branch `feat/admin-tasks-filters-and-notes`, migration 0012)

@@ -19,6 +19,7 @@
     "library:epub": "node scripts/render-library-epub.mjs",
     "check:pdf-freshness": "node scripts/render-library-pdf.mjs --check",
     "check:idp-alg": "node scripts/check-idp-id-token-alg.mjs",
+    "check:post-deploy": "node scripts/check-post-deploy-automation.mjs",
     "neon:usage": "npx tsx scripts/neon-usage.ts",
     "neon:limits": "npx tsx scripts/neon-limits.ts",
     "usage:report": "node scripts/usage-report.mjs",
