@@ -101,7 +101,7 @@ for (const repo of manifest.targets) {
     continue;
   }
   const msg =
-    "chore: update witus shared-rules block\n\nCo-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>";
+    "chore: update witus shared-rules block\n\nCo-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>";
   const commit = gitQuiet(repo, ["commit", "-m", msg]);
   if (!commit.ok) {
     skipped.push([name, `commit failed: ${commit.out}`]);
