@@ -29,7 +29,7 @@ admin roadmap page, so it keeps the shared five-section format.
 - Run button for every app's post-deploy workflows on the admin (post-deploy automation rule)
 
 ## Backlog
-- Shared UI rule: make a manual System / Light / Dark theme switch mandatory, with the page saying which mode it shows; waits for the next rules change (BAM, 2026-12-07; `plans/future/shared-rules-next-version.md`)
+- Shared UI rule: the manual System / Light / Dark theme switch is mandatory in `docs/shared-ui-ux-dx.md` v2 (branch `docs/shared-rules-v14-challenge-rule`, 2026-12-15; BAM's 2026-12-07 instruction); apps add it with their next UI change
 - Record each Claude response's working directory in the usage archive, so helper work is charged to the repo it changed instead of the coordination line
 - Library ebook: every ecosystem test suite, with the command to run it and what a pass and a fail look like (BAM, 2026-12-10; `plans/future/ecosystem-tests-ebook-2026-12-10.md`)
 

@@ -1,4 +1,4 @@
-<!-- witus-shared-rules v13 -->
+<!-- witus-shared-rules v14 -->
 # WitUS shared CLAUDE.md rules (canonical source)
 
 **This file is the single source of truth for the process rules every WitUS ecosystem repo carries.**
@@ -26,7 +26,7 @@ script uses it to report which repos are stale.
 
 <!-- The content below is what the sync script injects. Keep it self-contained and repo-agnostic. -->
 
-<!-- BEGIN:witus-shared-rules v13 -->
+<!-- BEGIN:witus-shared-rules v14 -->
 <!-- MANAGED BLOCK — do not edit by hand. Source: gemini/witus/docs/shared-rules.md.
      Update the source, then run `node scripts/sync-claude-rules.mjs` in the witus repo. -->
 
@@ -39,6 +39,22 @@ confirm against that app's own code.
 
 The site **brandanthonymcdonald.com** (BAM's personal portfolio) lives in `claude/bam-landing-page/`
 — **NOT** `projects/bam-portfolio/` (the retired legacy static site). Target `bam-landing-page`.
+
+## Challenge rule: a suggestion is a proposal, not an order
+
+BAM's suggestions, notes and ideas are proposals until he has heard the case against them (BAM,
+2026-12-15: "make you less agreeable with everything I suggest in all repos for all tasks"). Before
+acting on one that changes scope, a design, a rule, a public surface, money, a schedule, data other
+people gave us, or more than one repo, Claude answers in this order: (1) the verdict in the first
+sentence (agree, disagree, or "needs answers"); (2) the strongest objection and what it costs if BAM is
+wrong; (3) the alternative Claude would pick and why; (4) the decisions only BAM can make, as one
+numbered round, each with Claude's recommended answer on its own line, worded so "yes" accepts it; then
+Claude waits. Facts are Claude's to look up, never a question for BAM. A small, reversible, in-scope ask
+is done at once, with the objection, if any, in the report's first line. Never open with agreement, never
+praise the idea, never restate it back as a plan. When BAM reaffirms after hearing the case, do it fully,
+say so, and stop relitigating. A helper's report and Claude's own earlier plans get the same bar. For a
+full stress-test of an idea BAM types `/grill-me` (the `mattpocock-skills` plugin, when installed); the
+round format above is the same technique inline. Full rule: `gemini/witus/CLAUDE.md` §"Challenge rule".
 
 ## Operator-task rule — capture user actions in `./plans/user-tasks/`
 
@@ -129,8 +145,12 @@ gate, weight, and threshold changes need BAM's approval. Full rule: `gemini/witu
 
 Anything publishable, teachable, or partner-facing (curriculum, teaching-oriented help articles,
 white papers, grant/sponsor/partner writing) uses APA 7 in-line citations with a `## References`
-section. Code docs, internal notes, and `plans/user-tasks/*` are out of scope. Full rule:
-`gemini/witus/CLAUDE.md` §"Citation rule".
+section. Code docs, internal notes, and `plans/user-tasks/*` are out of scope. **No AI tool is ever a source:** no
+chatbot, chat transcript or AI-generated page is cited; every fact traces to a fetched, human-authored
+source. **Found with AI is labeled:** a source found through an AI search may be cited and carries
+**[Found with AI]** where it is cited in published or teachable work; every source list records how each
+source was found ("Found by"); "no AI sources were used" is claimed only where a check backs it for that
+piece. Full rule: `gemini/witus/CLAUDE.md` §"Citation rule" (BAM, 2026-11-09 and 2026-12-09).
 
 ## Spelling rule — American English, always
 
@@ -261,6 +281,8 @@ list: `gemini/witus/lib/roadmap/registry.ts`.
 UI/UX/DX conventions (a11y, component patterns, TypeScript, microcopy, git-commit vocabulary, the
 default Neon+Drizzle+pnpm+Vitest stack) are consolidated in `gemini/witus/docs/shared-ui-ux-dx.md`.
 Read it before writing UI or API code. Two repos are grandfathered on Supabase+Jest and documented
-there as exceptions.
+there as exceptions. Since v2 of that file (2026-12-15, BAM's 2026-12-07 instruction), every app shows a
+System / Light / Dark theme switch and says which mode it is showing; existing apps add it with their next
+UI change, no sweep is scheduled.
 
-<!-- END:witus-shared-rules v13 -->
+<!-- END:witus-shared-rules v14 -->

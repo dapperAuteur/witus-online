@@ -1,4 +1,4 @@
-<!-- witus-shared-ui-ux-dx v1 -->
+<!-- witus-shared-ui-ux-dx v2 -->
 # WitUS shared UI / UX / DX conventions (canonical, flattened)
 
 Single consolidated rule set, harvested from every ecosystem repo's `STYLE_GUIDE.md` /
@@ -54,8 +54,12 @@ Canonical winner in **bold**; losing variants noted so you recognize legacy code
    `src/components/` only when used by ≥2 routes. (Legacy: Atomic Design in flashlearn.)
 3. **Tailwind utilities only — no custom CSS files, no CSS Modules.** Dynamic-only values may use
    inline `style={{}}`. Use the `cn()` helper (`@/lib/utils`) for conditional classes.
-4. **Dark mode: `prefers-color-scheme` + Tailwind `dark:` is required and must be contrast-checked.**
-   A manual theme toggle is optional and a per-product choice — not banned, not mandatory.
+4. **Dark mode: `prefers-color-scheme` + Tailwind `dark:` is required and must be contrast-checked, and
+   every app shows a manual System / Light / Dark switch** (v2, 2026-12-15; BAM's instruction of 2026-12-07).
+   The page says which mode it is showing and where it came from ("Showing: dark, from your system"); the
+   choice persists per browser and applies before first paint (no flash of the wrong scheme); the contrast
+   check covers both schemes. Reference: the Guardrail Lab's switch (`witus-guardrail-lab`, branch
+   `feat/theme-switch`). Existing apps add the switch with their next UI change; no sweep is scheduled.
 5. **Neutrals use `slate-*`, never `gray-*`** (the most common contrast bug is `text-gray-*`).
 6. **Ban em/en dashes in user-facing copy and docs; use commas, periods, parentheses.** Ban the
    stock-word list: *delve, crucial, vital, seamless, myriad, revolutionary, game-changing,
