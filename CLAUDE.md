@@ -348,6 +348,10 @@ Any step that must run after a deploy is automated, has a written manual fallbac
 
 **Watch for:** repos whose database has no migration history table (tour-manager-os applies Supabase SQL by hand, so `supabase db push` would replay every file). Those need a baseline first; see the backlog.
 
+### How to check
+
+`npm run check:post-deploy` (`scripts/check-post-deploy-automation.mjs`, added 2026-12-16) prints one line per repo in `docs/ecosystem-repos.json`: `ok` (migrations and a migrate workflow), `missing` (migrations and no workflow), `none` (no migration files), `exception`, or `skipped` (could not be read; the line says why). It exits 1 when any repo is `missing` and prints the fix. Migrations means a Drizzle folder (`meta/_journal.json`), `supabase/migrations/*.sql`, `drizzle/*.sql`, a folder of `NNNN_*.sql`, or Django `migrations/0*.py`; a migrate workflow is a `.github/workflows/*.yml` with `workflow_dispatch` and a migrate, seed or `db:` step. The default mode reads the local checkouts on BAM's machine, on whatever branch each one is. `--remote` reads `main` of each repo on GitHub with `GITHUB_ROADMAP_TOKEN` (repo names from `lib/roadmap/registry.ts`); witus CI runs it that way when the token is an Actions secret and skips it with a notice when it is not. `--json` gives the same verdicts as JSON. A repo with nothing to migrate (a document store) goes in `docs/post-deploy-exceptions.json` with a reason and a date; a repo that only lacks the workflow never goes there, it gets the workflow. Run the check after adding a migrations folder to any repo and before closing a wave of workflow branches.
+
 ### Why this rule exists
 
 On 2026-10-28 invest-witus migrations needed a connection string pasted into a terminal four times in one evening. Every Vercel project variable was Sensitive, so `vercel env pull` and `vercel env run` could not supply it, and a missed migration left pages answering 500 until someone noticed. A step that a person must remember after every merge is a step that gets missed.

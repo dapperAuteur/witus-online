@@ -1,0 +1,6 @@
+{
+  "_comment": "Repos in docs/ecosystem-repos.json that scripts/check-post-deploy-automation.mjs does not hold to the Post-deploy automation rule (CLAUDE.md). An entry is for a repo whose database has no migration files to run (a document store, a hosted product). Never add one for a repo that merely lacks the workflow: that repo gets the workflow. 'repo' is the folder name in docs/ecosystem-repos.json or the GitHub repo name; 'since' is the date the exception was recorded.",
+  "exceptions": [
+    { "repo": "flashlearn-ai", "reason": "MongoDB, no migration files", "since": "2026-12-16" }
+  ]
+}

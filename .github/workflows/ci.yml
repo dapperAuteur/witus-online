@@ -57,6 +57,20 @@ jobs:
       - name: Registry cross-check
         run: node scripts/check-registries.mjs
 
+      # Post-deploy automation: fails when a repo in docs/ecosystem-repos.json has database
+      # migrations and no migrate workflow (CLAUDE.md, Post-deploy automation rule). The sibling
+      # checkouts are not here, so it reads main of each repo on GitHub with the roadmap token.
+      # No secret, no check: a notice, never a red build.
+      - name: Post-deploy automation (all repos, main on GitHub)
+        env:
+          GITHUB_ROADMAP_TOKEN: ${{ secrets.GITHUB_ROADMAP_TOKEN }}
+        run: |
+          if [ -z "$GITHUB_ROADMAP_TOKEN" ]; then
+            echo "::notice title=Post-deploy automation::Skipped: GITHUB_ROADMAP_TOKEN is not an Actions secret in this repo (task 184). Run npm run check:post-deploy locally."
+            exit 0
+          fi
+          node scripts/check-post-deploy-automation.mjs --remote
+
       - name: Typecheck
         run: npx tsc --noEmit
 
