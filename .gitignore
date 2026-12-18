@@ -2,12 +2,13 @@ node_modules
 .next
 .vercel
 plans/
-# .claude/ holds local settings and installed skills; only the status-report skill is tracked
-# (plan 44), so the report procedure ships with the code it drives.
+# .claude/ holds local settings and installed skills; only the status-report skill (plan 44) and the
+# relocation-research skill (task 188, 2026-12-17) are tracked, so each procedure ships with the code it drives.
 .claude/*
 !.claude/skills/
 .claude/skills/*
 !.claude/skills/status-report/
+!.claude/skills/relocation-research/
 .DS_Store
 tsconfig.tsbuildinfo
 .env
