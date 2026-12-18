@@ -67,7 +67,10 @@ export interface Product {
   oidcSlug?: string;
 }
 
-export const SITE_URL = "https://witus.online";
+// Canonical host is www (BAM, 2026-12-17, decision D11 in task 51): Vercel serves www.witus.online and
+// the apex redirects to it, so every canonical tag, og:url, sitemap entry and metadataBase must name www.
+// public/robots.txt is static and does NOT follow this constant; change both together.
+export const SITE_URL = "https://www.witus.online";
 
 export const products: Product[] = [
   {

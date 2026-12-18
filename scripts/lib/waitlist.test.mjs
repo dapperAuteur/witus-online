@@ -108,7 +108,7 @@ test("payload shape sent to Inbox", async () => {
       product_name: "Invest.WitUS",
       stage: "alpha",
       use_case: "Learn one method",
-      page: "https://witus.online/waitlist/invest-witus",
+      page: "https://www.witus.online/waitlist/invest-witus",
     },
   });
 });
